@@ -1,10 +1,12 @@
 {
-  "name": "guji-genesis",
+  "name": "guji-island",
+  "description": "咕叽岛·造物计划 | Guji Island: Project Genesis",
+  "repository": "github:mu-2025/guji-island",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs && tsc --noEmit && vite build",
-    "start": "python3 genesis.py",
+    "start": "python3 guji_island.py",
     "test": "python3 -m unittest discover -s tests"
   },
   "dependencies": {

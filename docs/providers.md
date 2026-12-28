@@ -1,4 +1,4 @@
-# 连接创作服务
+# 咕叽岛 · 连接创作服务
 
 前端只调用同源的 `/imagine`。Python 服务从启动进程的环境变量选择一个适配器，浏览器不能指定命令、密钥、模型或目标地址。更改配置后重启服务并刷新页面。程序不自动读取 .env 文件。
 
@@ -12,7 +12,7 @@
 export GENESIS_PROVIDER=chat
 export GENESIS_API_URL=http://127.0.0.1:8000/v1/chat/completions
 export GENESIS_MODEL=your-model
-python3 genesis.py
+python3 guji_island.py
 ```
 
 连接远端服务时使用 HTTPS。通过密钥管理器将 `GENESIS_API_KEY` 注入服务进程，或在终端隐藏输入，避免将密钥写入命令历史。
@@ -21,7 +21,7 @@ python3 genesis.py
 export GENESIS_PROVIDER=chat
 export GENESIS_API_URL=https://example.invalid/v1/chat/completions
 export GENESIS_MODEL=your-model
-GENESIS_API_KEY="$(python3 -c 'import getpass; print(getpass.getpass("API key: "))')" python3 genesis.py
+GENESIS_API_KEY="$(python3 -c 'import getpass; print(getpass.getpass("API key: "))')" python3 guji_island.py
 ```
 
 - `example.invalid` 是占位符。不要把密钥放进 URL 或 `VITE_*` 变量。只有回环地址允许 HTTP。服务拒绝带用户信息、查询串或锚点的地址，不跟随重定向。
@@ -31,7 +31,7 @@ GENESIS_API_KEY="$(python3 -c 'import getpass; print(getpass.getpass("API key: "
 ## 自定义 Agent
 
 ```sh
-GENESIS_PROVIDER=agent GENESIS_AGENT='["python3","examples/agent.py"]' python3 genesis.py
+GENESIS_PROVIDER=agent GENESIS_AGENT='["python3","examples/agent.py"]' python3 guji_island.py
 ```
 
 先用 `Bring the mist.` 验证[示例](../examples/agent.py)。然后把命令数组换成自己的程序。每次创作启动一个进程，工作目录为仓库根。命令不经 shell，玩家输入只通过标准输入发送。Windows 可用 PowerShell 设置环境变量。
@@ -39,7 +39,7 @@ GENESIS_PROVIDER=agent GENESIS_AGENT='["python3","examples/agent.py"]' python3 g
 ```powershell
 $env:GENESIS_PROVIDER = 'agent'
 $env:GENESIS_AGENT = '["py","-3","examples/agent.py"]'
-py -3 genesis.py
+py -3 guji_island.py
 ```
 
 **输入**为一行 UTF-8 JSON，随后关闭 stdin。以下为简化示意。
@@ -53,7 +53,7 @@ py -3 genesis.py
 }
 ```
 
-把 `system` 和 `user` 分别作为系统消息和用户消息传给自己的模型。前者包含[场景规范](../service/director.txt)，后者包含不可信的世界快照和本轮输入。返修也使用该协议，快照里会增加 `repair`。
+把 `system` 和 `user` 分别作为系统消息和用户消息传给自己的模型。前者包含[场景规范](../service/director.txt)，后者包含不可信的世界快照和本轮输入。快照的 `capacity` 包含总数、自定义造物数、各自上限和自定义实例 ID。回复时，`replyTo` 包含原始目标、被引用的请求与回答以及可选的选中对象。请将这些信息视为上下文，按玩家本次回答操作。返修时快照会增加 `repair`。
 
 **输出**只写场景文本到 stdout，正常退出码为 0。不要包裹一层 JSON，也不要附带日志或 Markdown。
 
@@ -70,7 +70,7 @@ py -3 genesis.py
 ## 可选 Codex 适配器
 
 ```sh
-GENESIS_PROVIDER=codex GENESIS_MODEL=your-model python3 genesis.py
+GENESIS_PROVIDER=codex GENESIS_MODEL=your-model python3 guji_island.py
 ```
 
 此模式要求 PATH 中有支持所需 app-server 协议和选项的 `codex`，且已通过自己的 ChatGPT 账号登录。适配器从客户端模型列表核对名称，使用临时只读会话，并尝试关闭工具和已配置的 MCP 服务。客户端版本、登录方式、模型权限及音频支持都会影响可用性。默认模式不会启动 Codex 或读取其配置。
@@ -89,4 +89,4 @@ GENESIS_PROVIDER=codex GENESIS_MODEL=your-model python3 genesis.py
 | 仍显示本机模式 | 检查启动终端的环境变量和状态页，确认浏览器端口，刷新页面 |
 | 示例能运行，自定义程序没有结果 | 确认 JSON 命令数组、可执行路径和依赖，检查 stdout 是否只输出场景文本 |
 | 生成后没有改变世界 | 查看是否只返回了回答、目标是否被锁定、操作是否被拒绝。按需进入「修复」查看检查结果 |
-| 想回到离线模式 | 停止服务，运行 `GENESIS_PROVIDER=off python3 genesis.py`，刷新页面 |
+| 想回到离线模式 | 停止服务，运行 `GENESIS_PROVIDER=off python3 guji_island.py`，刷新页面 |

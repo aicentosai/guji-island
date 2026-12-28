@@ -109,7 +109,7 @@ def exchange(proc, deadline, check):
             if ev is None:
                 raise ProviderError("Codex 本机服务已退出。")
             if "method" in ev and "id" in ev:
-                raise ProviderError("创世记只接受世界变更，已停止额外工具请求。")
+                raise ProviderError("咕叽岛只接受世界变更，已停止额外工具请求。")
             if ev.get("method") == "model/rerouted":
                 raise ProviderError("Codex 尝试切换模型，已取消这次生成。")
             if ev.get("error"):
@@ -127,7 +127,7 @@ def exchange(proc, deadline, check):
     call(
         1,
         "initialize",
-        clientInfo=dict(name="guji_genesis", title="Guji Genesis", version="0.2.0"),
+        clientInfo=dict(name="guji_island", title="Guji Island", version="0.2.0"),
         capabilities={"experimentalApi": True},
     )
     send("initialized", {})
@@ -142,7 +142,7 @@ def exchange(proc, deadline, check):
 
 
 def generate(system, user, audio, check):
-    with tempfile.TemporaryDirectory(prefix="genesis-") as root:
+    with tempfile.TemporaryDirectory(prefix="guji-island-") as root:
         try:
             proc = launch(root)
         except OSError:

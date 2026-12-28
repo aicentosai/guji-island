@@ -50,7 +50,7 @@ def render(text, voice, slow):
     name, rate, pitch = voices.get(voice, voices["light"])
     if slow:
         rate = int(rate * 0.77)
-    with TemporaryDirectory(prefix="genesis-read-") as tmp:
+    with TemporaryDirectory(prefix="guji-island-read-") as tmp:
         path = Path(tmp) / "line.wav"
         subprocess.run(
             [

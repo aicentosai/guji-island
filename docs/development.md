@@ -1,11 +1,11 @@
-# 开发说明
+# 咕叽岛 · 开发说明
 
 [首次构建与运行](../README.md) · [接入 Agent 或 API](providers.md)
 
 ## 一条指令如何改变世界
 
 1. [Composer](../src/ui/Composer.tsx) 收集文字或用户主动录制的语音。[请求队列](../src/engine/queue.ts) 先尝试匹配已有口令和[本机短句](../src/bridge/fast.ts)。点击星光会跳过这一步。
-2. 自由创作由 [protocol.ts](../src/bridge/protocol.ts) 整理相关物种、场景、最近的事件与对话。[本机服务](../genesis.py) 校验请求来源和大小，调用一个[适配器](../service/providers)。
+2. 自由创作由 [protocol.ts](../src/bridge/protocol.ts) 整理相关物种、场景、最近的事件与对话。[本机服务](../guji_island.py) 校验请求来源和大小，调用一个[适配器](../service/providers)。
 3. 网页解析返回文本，先在副本上应用变更。模型生成的造型和法则在 Worker 内的 QuickJS 环境中运行。校验和预加载完成后，队列复查等待期间的冲突，再提交到当前世界。
 4. [存储层](../src/engine/storage.ts) 将世界与回放资料写入 IndexedDB。回放和按需修复使用独立副本。回放不再请求模型，修复在本机复现后才按需提交一次返修。
 
@@ -14,9 +14,24 @@
 ## 开发循环
 
 - `pnpm build` 先运行 [scripts/build.mjs](../scripts/build.mjs)，将 Three.js 的子集打包成 QuickJS 需要的脚本文本，再运行 TypeScript 检查和 Vite 构建。修改 [scripts/library.mjs](../scripts/library.mjs) 后重新构建。生成的 `scripts/library.txt` 和 `dist/` 不入库。
-- `python3 genesis.py` 同时提供页面、Worker 和同源 API。使用 `GENESIS_PORT=4400 python3 genesis.py` 可以在另一个端口创建独立测试环境。不同端口的浏览器存档不互通。
+- `python3 guji_island.py` 同时提供页面、Worker 和同源 API。使用 `GENESIS_PORT=4400 python3 guji_island.py` 可以在另一个端口创建独立测试环境。不同端口的浏览器存档不互通。
 - `python3 -m unittest discover -s tests -v` 使用临时回环端口、模拟 API、合成的空白音频样本和本机程序验证数据边界。无需提供真实密钥。
 - 修改界面后，至少在横竖两种窗口检查世界视图、输入、面板和操作反馈。试用 `Make it rain.`、撤销、刷新、导出和导入副本。再用示例 Agent 验证 `Bring the mist.`。
+
+## 从旧版升级
+
+已有克隆可在仓库根目录执行以下命令更新来源。请先保存本地改动。
+
+```sh
+git remote set-url origin https://github.com/mu-2025/guji-island.git
+git switch main
+git pull --ff-only
+pnpm install --frozen-lockfile
+pnpm build
+python3 guji_island.py
+```
+
+为兼容已有脚本，旧的 `python3 genesis.py` 仍能启动同一服务。Project Genesis 的 `GENESIS_*` 环境变量、请求头和浏览器存储键保持不变。新版可以导入旧版世界备份。若希望在新端口使用原来的世界，请先在原地址导出备份，再到新地址导入副本。录音需另外保存。
 
 ## 可选的离线组件
 

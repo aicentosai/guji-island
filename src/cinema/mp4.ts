@@ -99,7 +99,7 @@ function track(t: Track, offset: number, w: number, h: number, ms: number, video
       zeros(4),
       text(video ? "vide" : "soun"),
       zeros(12),
-      text(video ? "Guji Video" : "Guji Sound"),
+      text(video ? "Guji Island Video" : "Guji Island Sound"),
       byte(0),
     ),
     box(

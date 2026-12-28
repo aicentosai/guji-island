@@ -17,7 +17,7 @@ async function ask(
     body: JSON.stringify({ mode, text, context }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
   });
-  if (!res.ok) throw Error("本机英语助手没有连接。请检查创世记服务。");
+  if (!res.ok) throw Error("本机英语助手没有连接。请检查咕叽岛服务。");
   const value = await res.json();
   if (value.error) throw Error(value.error);
   return value;

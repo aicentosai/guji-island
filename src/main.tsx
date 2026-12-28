@@ -142,7 +142,7 @@ function App() {
     return (
       <div className="landing">
         <img src="/guji.png" alt="" />
-        <h1>咕叽创世记</h1>
+        <h1>咕叽岛·造物计划</h1>
         <p>
           {g.status === "locked"
             ? "这个世界在另一个标签页运行。请回到那里，或关闭它后刷新此页。"

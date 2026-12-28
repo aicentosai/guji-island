@@ -31,7 +31,7 @@ function name(utterance: string) {
     .replace(/[^A-Za-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 50);
-  return "Guji-" + (name || "Genesis");
+  return name ? "Guji-Island-" + name : "Guji-Island";
 }
 export default memo(function Film({ g, line }: { g: Game; line: Line }) {
   const canvas = useRef<HTMLCanvasElement>(null),

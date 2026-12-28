@@ -131,13 +131,15 @@ function validateWorld(world: World, lib: Library) {
     }
   check(typeof world.traits === "object" && !!world.traits);
 }
+export const BACKUP_APP = "guji-island";
 export async function restoreCopy(file: File, library: Library, signal: AbortSignal) {
   check(file.size < 40 * 1024 * 1024);
   const input = JSON.parse(await file.text(), (k, v) => {
     if (k === "__proto__" || k === "prototype" || k === "constructor") throw Error("无效字段");
     return v;
   });
-  check(input.app === "guji-genesis" && input.version === 1);
+  // Read version 1 backups written before the project was renamed.
+  check((input.app === BACKUP_APP || input.app === "guji-genesis") && input.version === 1);
   const lib = { ...library },
     assets: Species[] = [];
   check(Array.isArray(input.library) && input.library.length < 350);

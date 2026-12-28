@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Game } from "../engine/game";
+import { BACKUP_APP } from "../engine/backup";
 import { capture } from "../engine/storage";
 import { type Snapshot, stamp } from "../engine/types";
 import { Back, Chevron, section } from "./Atlas";
@@ -112,7 +113,7 @@ async function saveCopy(g: Game) {
     [
       JSON.stringify(
         {
-          app: "guji-genesis",
+          app: BACKUP_APP,
           version: 1,
           book,
           replays,

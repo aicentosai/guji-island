@@ -225,13 +225,13 @@ export function Top({ g }: { g: Game }) {
         className="brand shell"
         onClick={() => g.panel(g.tab === "worlds" ? undefined : "worlds")}
         aria-label="我的世界"
-        title="切换世界"
+        title="咕叽岛·造物计划 · 切换世界"
       >
         <span className="crest">
           <img src="/icon.png" alt="" />
         </span>
         <span className="brand-title">
-          <b>咕叽创世记</b>
+          <b>咕叽岛</b>
           <span>
             <span>{w.name}</span>
             <ChevronDown size={13} />

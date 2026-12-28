@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import genesis
+import guji_island
 from service import providers
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,15 +62,15 @@ class PrivacyTests(unittest.TestCase):
             GENESIS_API_KEY=SENTINEL,
             GENESIS_MODEL="test-model",
         )
-        self.app = self.server(genesis.Handler)
-        self.enterContext(patch.object(genesis, "PORT", self.app.server_port))
-        self.origin = f"http://127.0.0.1:{genesis.PORT}"
+        self.app = self.server(guji_island.Handler)
+        self.enterContext(patch.object(guji_island, "PORT", self.app.server_port))
+        self.origin = f"http://127.0.0.1:{guji_island.PORT}"
 
     def request(
         self, path="/imagine", *, origin=None, audio=b"", text="Bring the mist."
     ):
         with closing(
-            http.client.HTTPConnection("127.0.0.1", genesis.PORT, timeout=5)
+            http.client.HTTPConnection("127.0.0.1", guji_island.PORT, timeout=5)
         ) as conn:
             if path == "/imagine":
                 payload = {

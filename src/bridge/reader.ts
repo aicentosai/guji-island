@@ -144,7 +144,7 @@ export async function readAloud(text: string, slow: boolean, problem: (s: string
     }
     await pending;
   } catch {
-    if (!signal.aborted) problem("本机朗读暂不可用，请检查创世记服务后再试。");
+    if (!signal.aborted) problem("本机朗读暂不可用，请检查咕叽岛服务后再试。");
   } finally {
     if (controller === job) silence();
   }
