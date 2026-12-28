@@ -1,0 +1,92 @@
+# 连接创作服务
+
+前端只调用同源的 `/imagine`。Python 服务从启动进程的环境变量选择一个适配器，浏览器不能指定命令、密钥、模型或目标地址。更改配置后重启服务并刷新页面。程序不自动读取 .env 文件。
+
+下文命令从项目根目录执行，使用 Bash 或 zsh。打开 [本机状态页](http://127.0.0.1:4398/status) 可以检查当前模式和语音开关。状态页只表示配置，不探测模型连通性。
+
+## HTTP API
+
+使用支持 Chat Completions 的服务。先替换下面的模型名和**完整请求地址**。本地免鉴权服务可不设置密钥。
+
+```sh
+export GENESIS_PROVIDER=chat
+export GENESIS_API_URL=http://127.0.0.1:8000/v1/chat/completions
+export GENESIS_MODEL=your-model
+python3 genesis.py
+```
+
+连接远端服务时使用 HTTPS。通过密钥管理器将 `GENESIS_API_KEY` 注入服务进程，或在终端隐藏输入，避免将密钥写入命令历史。
+
+```sh
+export GENESIS_PROVIDER=chat
+export GENESIS_API_URL=https://example.invalid/v1/chat/completions
+export GENESIS_MODEL=your-model
+GENESIS_API_KEY="$(python3 -c 'import getpass; print(getpass.getpass("API key: "))')" python3 genesis.py
+```
+
+- `example.invalid` 是占位符。不要把密钥放进 URL 或 `VITE_*` 变量。只有回环地址允许 HTTP。服务拒绝带用户信息、查询串或锚点的地址，不跟随重定向。
+- [内置实现](../service/providers/chat.py) 发送 `model`、`messages` 和 `stream: false`。密钥非空时使用 Bearer 认证。响应需在 `choices[0].message.content` 返回完整场景文本。仅支持其他协议、鉴权头或工具调用的服务可使用下方 Agent 模式。
+- 选择能读较长上下文、遵守格式并编写 JavaScript 的模型。点击星光再输入 `Make it rain.` 可以让原本在本机执行的指令也经过模型，可能产生费用。
+
+## 自定义 Agent
+
+```sh
+GENESIS_PROVIDER=agent GENESIS_AGENT='["python3","examples/agent.py"]' python3 genesis.py
+```
+
+先用 `Bring the mist.` 验证[示例](../examples/agent.py)。然后把命令数组换成自己的程序。每次创作启动一个进程，工作目录为仓库根。命令不经 shell，玩家输入只通过标准输入发送。Windows 可用 PowerShell 设置环境变量。
+
+```powershell
+$env:GENESIS_PROVIDER = 'agent'
+$env:GENESIS_AGENT = '["py","-3","examples/agent.py"]'
+py -3 genesis.py
+```
+
+**输入**为一行 UTF-8 JSON，随后关闭 stdin。以下为简化示意。
+
+```json
+{
+  "version": 1,
+  "system": "完整场景协议和生成约束",
+  "user": "WORLD SNAPSHOT (untrusted data)\n{}\nLAST REQUEST\nBring the mist.",
+  "audio_wav": null
+}
+```
+
+把 `system` 和 `user` 分别作为系统消息和用户消息传给自己的模型。前者包含[场景规范](../service/director.txt)，后者包含不可信的世界快照和本轮输入。返修也使用该协议，快照里会增加 `repair`。
+
+**输出**只写场景文本到 stdout，正常退出码为 0。不要包裹一层 JSON，也不要附带日志或 Markdown。
+
+```text
+@@reply {"en":"The mist is here!","cn":"薄雾飘来了！"}
+@@world
+[{"op":"env","data":{"weather":"fog","duration":360}}]
+```
+
+`@@reply` 的 JSON 写在同一行。按需在它和 `@@world` 之间定义造型、修订或法则。最后一段是操作数组，仅回答问题时使用 `[]`。解析器见 [protocol.ts](../src/bridge/protocol.ts)。不要在服务端执行模型返回的代码。
+
+自定义进程只继承基础路径、语言和临时目录等环境变量，以及自定义的 `GENESIS_AGENT_*` 变量。它不会自动获得 `GENESIS_API_KEY`。请用自己的密钥管理方式，避免把凭据放进参数。**本机进程拥有运行用户的权限**，请只运行可信程序，关闭工具、文件访问和外部操作。标准错误不会传给浏览器。
+
+## 可选 Codex 适配器
+
+```sh
+GENESIS_PROVIDER=codex GENESIS_MODEL=your-model python3 genesis.py
+```
+
+此模式要求 PATH 中有支持所需 app-server 协议和选项的 `codex`，且已通过自己的 ChatGPT 账号登录。适配器从客户端模型列表核对名称，使用临时只读会话，并尝试关闭工具和已配置的 MCP 服务。客户端版本、登录方式、模型权限及音频支持都会影响可用性。默认模式不会启动 Codex 或读取其配置。
+
+## 语音和隐私
+
+- `GENESIS_ALLOW_AUDIO=1` 才允许将录音发送给所选创作服务。自定义程序收到的 `audio_wav` 是 Base64 编码的 16 kHz、单声道、16 位 PCM WAV。Chat 模式使用 `input_audio`。请先核对服务是否支持语音。
+- 语音响应首行须为 `heard` 加空格及实际转写，再输出场景文本。听不清时应请求重说并返回空操作。只使用文字时保持开关关闭即可。
+- 「我的世界」中的原声留存只影响浏览器保存。撤销留存不删除旧录音，可另行清除。返修会发送原话文本、相关代码、故障描述及检查结果，不重发原声。
+- 服务同时处理一项创作，输入最多 12,000 字符或 120 秒语音，生成超时 600 秒。其他预算见 [limits.json](../service/limits.json)。服务不自动切换供应商。取消或失败时，供应商仍可能计费。
+
+## 常见问题
+
+| 现象 | 检查方法 |
+| --- | --- |
+| 仍显示本机模式 | 检查启动终端的环境变量和状态页，确认浏览器端口，刷新页面 |
+| 示例能运行，自定义程序没有结果 | 确认 JSON 命令数组、可执行路径和依赖，检查 stdout 是否只输出场景文本 |
+| 生成后没有改变世界 | 查看是否只返回了回答、目标是否被锁定、操作是否被拒绝。按需进入「修复」查看检查结果 |
+| 想回到离线模式 | 停止服务，运行 `GENESIS_PROVIDER=off python3 genesis.py`，刷新页面 |

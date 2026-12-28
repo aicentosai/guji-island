@@ -1,0 +1,333 @@
+.compose .open-helper,
+.compare {
+  color: #24685e;
+  background: #e7f2e7;
+  font-weight: 680;
+  font-size: 13px;
+  gap: 5px;
+  border-radius: 19px;
+  min-height: 34px;
+  padding: 7px 11px;
+  white-space: nowrap;
+}
+.compose .open-helper[aria-pressed="true"] {
+  background: var(--teal);
+  color: white;
+}
+.compare {
+  font-size: 12px;
+  padding: 6px 9px;
+  background: #faeacb;
+  color: #8b5a17;
+  min-height: 30px;
+}
+.compose .force {
+  width: 32px;
+}
+.shelf .listen,
+.listen {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--teal);
+}
+.shelf .listen.long {
+  width: auto;
+  height: 32px;
+  font-size: 12px;
+  gap: 4px;
+  padding: 0 5px;
+}
+.shelf .listen[aria-pressed="true"],
+.rehearsal .listen[aria-pressed="true"],
+.answer .listen[aria-pressed="true"] {
+  background: #cce9db;
+  color: #0c6d54;
+}
+.listen-row {
+  margin-top: 9px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.shelf .listen-row .rehearse {
+  margin-left: auto;
+  background: #e1f3e9;
+  color: #14725a;
+  padding: 7px 10px;
+  border-radius: 13px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.shelf .listen-row .rehearse:hover {
+  background: #167668;
+  color: white;
+}
+.learning .lang-tabs {
+  margin: 0 0 18px;
+  padding: 5px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.learning h3 {
+  font-size: 16px;
+}
+.learning .thought {
+  font-size: 15px;
+  min-height: 88px;
+  line-height: 1.55;
+  resize: vertical;
+  max-height: 24dvh;
+  margin: 12px 0;
+}
+.word-card,
+.study.paper {
+  margin: 12px 0 14px;
+  border-radius: 17px;
+  background: #fff;
+  border: 1px solid #dce7dc;
+  padding: 14px;
+  box-shadow: 0 2px 3px #2c695707;
+}
+.word-card b,
+.model-line {
+  line-height: 1.5;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.1px;
+}
+.word-card p,
+.study p {
+  margin: 5px 0;
+  line-height: 1.48;
+  font-size: 13px;
+}
+.translation,
+.contrast {
+  background: #ecf6ef;
+  border: 1px solid #cee7d8;
+}
+.kicker,
+.small-label {
+  color: #187568;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 640;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-bottom: 5px;
+}
+.small-label {
+  color: var(--dim);
+  margin-top: 12px;
+  margin-bottom: 1px;
+}
+.tones {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding: 17px 0;
+  margin-top: 16px;
+  color: var(--dim);
+}
+.tones select {
+  font: inherit;
+  font-weight: 610;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 10px;
+  padding: 5px 8px;
+}
+.sample {
+  font-weight: 650;
+  color: var(--teal);
+  padding: 4px 7px;
+}
+.study p.original {
+  font-size: 15px;
+  line-height: 1.51;
+  color: var(--ink);
+  margin: 4px 0 11px;
+  white-space: pre-wrap;
+}
+.model-line mark,
+.saved-entry mark {
+  background: linear-gradient(transparent 8%, #ffe8a0 8%, #ffe8a0 96%, transparent 96%);
+  color: #594321;
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.contrast {
+  border-radius: 14px;
+  padding: 11px;
+  margin: 0 -4px;
+}
+.study .response {
+  padding-top: 8px;
+  line-height: 1.5;
+}
+.study .response b {
+  font-size: 14px;
+  font-weight: 590;
+}
+.study .response small {
+  font-weight: 650;
+}
+.phrase {
+  display: flex;
+  align-items: center;
+  padding: 9px 0 5px;
+  gap: 0;
+  margin-top: 6px;
+  border-top: 1px solid #cfe1d6;
+}
+.phrase > div {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+.phrase b {
+  font-weight: 630;
+  font-size: 14px;
+  color: #255d52;
+}
+.phrase small {
+  font-size: 13px;
+}
+.shelf .savemark {
+  min-width: 29px;
+  height: 30px;
+  color: var(--dim);
+}
+.savemark[aria-pressed="true"] {
+  color: #c57e1a;
+}
+.saved-entry .phrase {
+  border: 0;
+  padding: 0;
+  margin: 0 0 10px;
+}
+.saved-entry > b {
+  color: var(--dim);
+  font-size: 14px;
+  font-weight: 500;
+}
+.rehearsal {
+  display: flex;
+  align-items: center;
+  padding: 10px 13px 12px 18px;
+  width: 100%;
+  gap: 3px;
+  border-color: #f6e0a3;
+  background: #fff9e6;
+}
+.rehearsal > div {
+  min-width: 0;
+  flex: 1;
+  max-height: min(130px, 22dvh);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.rehearsal small {
+  display: block;
+  font-weight: 650;
+  color: #935e22;
+}
+.rehearsal strong {
+  font-size: 16px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.rehearsal .tool {
+  width: 32px;
+  height: 32px;
+}
+.shelf-body > .study:first-of-type {
+  margin-top: 6px;
+}
+html[data-layout="portrait"] .inspecting .shelf:is(.tab-english, .tab-log) {
+  height: min(69%, 720px);
+}
+html[data-layout="portrait"] .inspecting:has(.tab-english, .tab-log) .scene {
+  height: 31%;
+}
+@container game (max-width:680px) {
+  .compose .open-helper {
+    width: 34px;
+    padding: 0;
+    height: 34px;
+  }
+  .open-helper span {
+    display: none;
+  }
+  .compose .force {
+    width: 30px;
+  }
+  .rehearsal strong {
+    font-size: 15px;
+  }
+  .rehearsal .tool {
+    width: 29px;
+  }
+  .compare {
+    padding: 6px;
+    font-size: 12px;
+  }
+  .compare svg {
+    display: none;
+  }
+}
+@container game (max-width:440px) {
+  .compose textarea {
+    font-size: 14px;
+    padding-inline: 3px;
+  }
+  .compose {
+    gap: 3px;
+  }
+  .rehearsal > div {
+    max-height: 84px;
+  }
+  .answer .lines {
+    padding-inline: 3px;
+  }
+  .rehearsal .tool {
+    width: 26px;
+  }
+  .compose .force {
+    width: 28px;
+  }
+}
+@media (max-height: 600px) {
+  html[data-layout="landscape"] .shelf .lang-tabs {
+    position: static;
+  }
+  html[data-layout="landscape"] .open-helper {
+    width: 30px;
+    padding: 0;
+  }
+  html[data-layout="landscape"] .open-helper span {
+    display: none;
+  }
+  html[data-layout="landscape"] .compose {
+    gap: 3px;
+  }
+  html[data-layout="landscape"] .toast {
+    max-width: 65%;
+    overflow-wrap: anywhere;
+  }
+  html[data-layout="landscape"] .rehearsal {
+    padding: 7px 9px 8px 12px;
+  }
+  html[data-layout="landscape"] .rehearsal > div {
+    max-height: 66px;
+  }
+}

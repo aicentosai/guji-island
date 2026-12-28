@@ -1,0 +1,9 @@
+{
+  "seconds": 120,
+  "text": 12000,
+  "source": 196608,
+  "response": 245760,
+  "scene": 524288,
+  "requestBytes": 10485760,
+  "generationSeconds": 600
+}

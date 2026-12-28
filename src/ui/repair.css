@@ -1,0 +1,183 @@
+dialog.repair {
+  color: var(--ink);
+  background: var(--cream);
+  width: min(430px, calc(100vw - var(--left) - var(--right) - 28px));
+  max-width: none;
+  max-height: min(70dvh, calc(100dvh - var(--top) - var(--bottom) - 24px));
+  margin: auto;
+  inset: var(--top) var(--right) var(--bottom) var(--left);
+  padding: 20px;
+  border: 1px solid white;
+  border-radius: 24px;
+  box-shadow: 0 16px 65px #10393c40;
+  font-size: 15px;
+}
+dialog.repair[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.repair::backdrop {
+  background: #102f3c66;
+  backdrop-filter: blur(3px);
+}
+.repair-heading,
+.repair-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.repair-heading h2 {
+  line-height: 1.35;
+  font-size: 19px;
+  font-weight: 750;
+  outline: none;
+}
+.repair-heading i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 38px;
+  width: 38px;
+  border-radius: 13px;
+  color: var(--teal);
+  background: #def2e8;
+}
+.repair-content {
+  display: grid;
+  gap: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  padding: 4px;
+  margin: -4px;
+}
+.repair-content > * {
+  min-width: 0;
+}
+.repair-content p,
+.repair-content label span {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--dim);
+}
+.repair-intent,
+.measures {
+  color: var(--ink);
+  background: #eef4e9;
+  border-radius: 13px;
+  padding: 11px 14px;
+}
+.repair-intent p {
+  font-size: 15px;
+  color: var(--ink);
+  max-height: 5em;
+  overflow-y: auto;
+}
+.measures b {
+  margin-right: 5px;
+  color: var(--teal);
+}
+.measures p {
+  margin: 3px 0 0;
+}
+.repair-content p.repair-message {
+  color: #a44125;
+}
+.repair-content summary {
+  font-size: 14px;
+  cursor: pointer;
+  color: var(--teal);
+  margin: 4px 0;
+}
+.repair-content details p {
+  font-size: 14px;
+  line-height: 1.6;
+}
+.repair-content label {
+  display: block;
+  font-weight: 650;
+}
+.repair-content label span {
+  font-weight: 500;
+  margin-left: 8px;
+}
+.repair textarea {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  padding: 10px 12px;
+  background: white;
+  border-radius: 12px;
+  border: 1px solid #d7e2da;
+  resize: vertical;
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 500;
+}
+.repair-actions button:last-child {
+  flex: 1;
+}
+.repair-actions button:first-child:not(:last-child) {
+  flex: 0.7;
+}
+.warning .repair-open {
+  background: var(--teal);
+  color: white;
+  min-height: 34px;
+  border-radius: 16px;
+  padding: 0 12px;
+}
+.repair-detail {
+  margin: 12px auto 0;
+  display: flex;
+}
+.unfinished p {
+  overflow-wrap: anywhere;
+  max-height: 84px;
+  overflow-y: auto;
+}
+.repair-original {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.repair-original > * {
+  min-width: 0;
+}
+.repair-cost {
+  flex: none;
+  margin: 0;
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.repair-cost b {
+  color: var(--ink);
+}
+@media (max-height: 510px) {
+  html[data-layout="landscape"] .repair-form {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+  html[data-layout="landscape"] .repair-original {
+    gap: 6px;
+  }
+  html[data-layout="landscape"] .repair-intent {
+    padding: 7px 10px;
+  }
+  html[data-layout="landscape"] .repair-original summary {
+    margin: 0;
+  }
+
+  html[data-layout="landscape"] dialog.repair {
+    max-height: calc(100dvh - var(--top) - var(--bottom) - 16px);
+    padding: 14px 18px;
+    gap: 10px;
+    width: min(670px, calc(100vw - var(--left) - var(--right) - 36px));
+  }
+}

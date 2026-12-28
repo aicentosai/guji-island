@@ -1,0 +1,35 @@
+# 开发说明
+
+[首次构建与运行](../README.md) · [接入 Agent 或 API](providers.md)
+
+## 一条指令如何改变世界
+
+1. [Composer](../src/ui/Composer.tsx) 收集文字或用户主动录制的语音。[请求队列](../src/engine/queue.ts) 先尝试匹配已有口令和[本机短句](../src/bridge/fast.ts)。点击星光会跳过这一步。
+2. 自由创作由 [protocol.ts](../src/bridge/protocol.ts) 整理相关物种、场景、最近的事件与对话。[本机服务](../genesis.py) 校验请求来源和大小，调用一个[适配器](../service/providers)。
+3. 网页解析返回文本，先在副本上应用变更。模型生成的造型和法则在 Worker 内的 QuickJS 环境中运行。校验和预加载完成后，队列复查等待期间的冲突，再提交到当前世界。
+4. [存储层](../src/engine/storage.ts) 将世界与回放资料写入 IndexedDB。回放和按需修复使用独立副本。回放不再请求模型，修复在本机复现后才按需提交一次返修。
+
+本机服务仅供单人使用。不要把它代理到公网。修改脚本执行相关逻辑时保留时间、内存和几何预算，不要用页面的 eval 或外部工具执行生成代码。
+
+## 开发循环
+
+- `pnpm build` 先运行 [scripts/build.mjs](../scripts/build.mjs)，将 Three.js 的子集打包成 QuickJS 需要的脚本文本，再运行 TypeScript 检查和 Vite 构建。修改 [scripts/library.mjs](../scripts/library.mjs) 后重新构建。生成的 `scripts/library.txt` 和 `dist/` 不入库。
+- `python3 genesis.py` 同时提供页面、Worker 和同源 API。使用 `GENESIS_PORT=4400 python3 genesis.py` 可以在另一个端口创建独立测试环境。不同端口的浏览器存档不互通。
+- `python3 -m unittest discover -s tests -v` 使用临时回环端口、模拟 API、合成的空白音频样本和本机程序验证数据边界。无需提供真实密钥。
+- 修改界面后，至少在横竖两种窗口检查世界视图、输入、面板和操作反馈。试用 `Make it rain.`、撤销、刷新、导出和导入副本。再用示例 Agent 验证 `Bring the mist.`。
+
+## 可选的离线组件
+
+基本游戏不依赖下列模型。若需要，使用独立的 Python 虚拟环境并自行准备兼容权重。项目不会自动下载权重。请先确认所选模型及音色的使用条件。
+
+| 能力 | 本地文件与运行库 | 实现 |
+| --- | --- | --- |
+| 短句识别 | Apple Silicon，虚拟环境中安装 mlx-whisper 和 NumPy，`speech/` 下放兼容的 config.json 和 weights.npz | [live_audio.py](../service/live_audio.py) |
+| 中译英、动态灵感和旧句润色 | Apple Silicon，安装 mlx-lm，`language/` 放兼容的 MLX 对话模型目录，包含 model.safetensors、配置与分词器 | [local_english.py](../service/local_english.py) |
+| 英语朗读 | macOS 可使用系统英语音色。可选 kokoro-onnx、onnxruntime、NumPy，`speech_out/` 下放 model.onnx 和包含 af_heart、af_bella 的 voices.npz | [narrator.py](../service/narrator.py)、[neural.py](../service/neural.py) |
+
+本机短句识别最多尝试 12 秒音频。若短句没有命中且语音接入已开启，创作服务会收到原声。翻译和朗读使用独立的本机组件，配置创作 API 不会开启这些功能。
+
+## 提交前
+
+请只提交可复现的源码和必要素材。个人实验放在忽略的 `private/` 中。检查 `git diff --cached`，移除配置、私人路径、令牌、日志、存档和录音。说明复现步骤时请用一个新世界和虚构的指令。

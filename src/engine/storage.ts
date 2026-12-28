@@ -1,0 +1,146 @@
+import { type Book, type Meta, type Recipe, type Snapshot, type Species } from "./types";
+const profile = new URLSearchParams(location.search).get("profile");
+export const profileId = profile && /^[a-z0-9-]{1,36}$/.test(profile) ? profile : "player";
+const handle = "genesis-v1-" + profileId;
+let db: IDBDatabase;
+export const uuid = () => crypto.randomUUID();
+const reading = <T>(req: IDBRequest<T>) =>
+  new Promise<T>((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+const finish = (tx: IDBTransaction) =>
+  new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = tx.onerror = () => reject(tx.error || Error("存档没有写入"));
+  });
+function shelf(name: string) {
+  return db.transaction(name, "readonly").objectStore(name);
+}
+export async function open() {
+  const req = indexedDB.open(handle, 2);
+  req.onupgradeneeded = () => {
+    const d = req.result;
+    if (!d.objectStoreNames.contains("recipes")) d.createObjectStore("recipes", { keyPath: "key" });
+    if (d.objectStoreNames.contains("worlds")) return;
+    d.createObjectStore("worlds", { keyPath: "id" });
+    d.createObjectStore("summaries", { keyPath: "id" });
+    d.createObjectStore("library", { keyPath: "kind" });
+    d.createObjectStore("states", { keyPath: "key" }).createIndex("world", "id");
+    d.createObjectStore("active");
+  };
+  db = await reading(req);
+  db.onversionchange = () => db.close();
+  return await Promise.all([
+    reading<string | undefined>(shelf("active").get("book")),
+    reading<Meta[]>(shelf("summaries").getAll()),
+    reading<Species[]>(shelf("library").getAll()),
+    reading<Recipe[]>(shelf("recipes").getAll()),
+  ]);
+}
+export function getWorld(id: string) {
+  return reading<Book | undefined>(shelf("worlds").get(id));
+}
+export function getSnapshots(id: string) {
+  return reading<Snapshot[]>(shelf("states").index("world").getAll(id)).then((a) =>
+    a.sort((a, b) => b.saved - a.saved),
+  );
+}
+export function summary(book: Book): Meta {
+  const { world: w, id, from } = book;
+  return {
+    id,
+    title: w.name,
+    count: w.entities.length,
+    time: w.minute,
+    seed: w.seed,
+    saved: Date.now(),
+    from,
+    mode: w.mode,
+  };
+}
+export function getTake(key: string) {
+  return reading<import("../cinema/memory").Take | undefined>(shelf("active").get("take/" + key));
+}
+export type Recording = { key: string; blob: Blob };
+const voiceId = (key: string, dub = false) => "sound/" + (dub ? "dub/" : "mic/") + key;
+export async function getVoice(key?: string, dub = false) {
+  if (!key) return;
+  return reading<Blob | undefined>(shelf("active").get(voiceId(key, dub)));
+}
+export async function getDubText(key: string) {
+  return reading<string | undefined>(shelf("active").get("sound/quote/" + key));
+}
+export async function setVoice(key: string, dub: boolean, blob?: Blob, caption?: string) {
+  const tx = db.transaction("active", "readwrite"),
+    done = finish(tx),
+    s = tx.objectStore("active");
+  if (blob) s.put(blob, voiceId(key, dub));
+  else s.delete(voiceId(key, dub));
+  if (dub) {
+    if (blob && caption) s.put(caption, "sound/quote/" + key);
+    else s.delete("sound/quote/" + key);
+  }
+  return done;
+}
+export async function removeVoices() {
+  const tx = db.transaction("active", "readwrite"),
+    done = finish(tx),
+    s = tx.objectStore("active");
+  const request = s.openKeyCursor(IDBKeyRange.bound("sound/", "sound/\uffff"));
+  request.onsuccess = () => {
+    const key = request.result;
+    if (key) {
+      s.delete(key.primaryKey);
+      key.continue();
+    }
+  };
+  return done;
+}
+export interface Commit {
+  recording?: Recording;
+  take?: import("../cinema/memory").Take;
+  imported?: import("../cinema/memory").Take[];
+  recipes?: Recipe[];
+  assets?: Species[];
+  pin?: Snapshot;
+  prune?: string[];
+  extra?: Snapshot;
+}
+export function write(book: Book, part: Commit = {}) {
+  const tx = db.transaction(
+    ["worlds", "summaries", "library", "states", "active", "recipes"],
+    "readwrite",
+  );
+  const promise = finish(tx);
+  tx.objectStore("worlds").put(book);
+  tx.objectStore("summaries").put(summary(book));
+  tx.objectStore("active").put(book.id, "book");
+  for (const r of part.recipes || []) tx.objectStore("recipes").put(r);
+  for (const s of part.assets || []) tx.objectStore("library").put(s);
+  if (part.pin) tx.objectStore("states").put(part.pin);
+  if (part.recording) tx.objectStore("active").put(part.recording.blob, voiceId(part.recording.key));
+  if (part.take) tx.objectStore("active").put(part.take, "take/" + part.take.key);
+  for (const item of part.imported || []) tx.objectStore("active").put(item, "take/" + item.key);
+  if (part.extra) tx.objectStore("states").put(part.extra);
+  for (const key of part.prune || []) tx.objectStore("states").delete(key);
+  return promise;
+}
+export const capture = (book: Book, label: string): Snapshot => ({
+  id: book.id,
+  time: book.world.minute,
+  label,
+  key: uuid(),
+  world: structuredClone(book.world),
+  saved: Date.now(),
+});
+export function lock(onState: (locked: boolean) => void) {
+  if (!navigator.locks) return onState(true);
+  navigator.locks.request(handle, { ifAvailable: true }, async (permission) => {
+    onState(!!permission);
+    if (permission)
+      await new Promise<void>((resolve) =>
+        window.addEventListener("pagehide", () => resolve(), { once: true }),
+      );
+  });
+}

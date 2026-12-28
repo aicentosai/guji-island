@@ -1,0 +1,492 @@
+html[data-layout="landscape"] .inspecting .shelf {
+  margin-left: 0;
+}
+main.inspecting {
+  background: linear-gradient(#90d9da, #61c5cd);
+}
+main.night.inspecting {
+  background: #283b60;
+}
+html[data-layout="portrait"] main {
+  display: block;
+}
+html[data-layout="portrait"] .inspecting .shelf {
+  position: absolute;
+  width: calc(100% - var(--left) - var(--right) - 16px);
+  height: min(57%, 650px);
+  left: calc(8px + var(--left));
+  bottom: calc(8px + var(--bottom));
+  margin: 0;
+  z-index: 5;
+}
+html[data-layout="portrait"] .inspecting .scene {
+  height: calc(100% - min(57%, 650px));
+  width: 100%;
+}
+html[data-layout="portrait"] .inspecting :is(.composer, .chat-log, .views, .rail) {
+  display: none;
+}
+html[data-layout="portrait"] .inspecting .fold {
+  transform: rotate(90deg);
+}
+@container game (max-width:1120px) {
+  .composer {
+    width: min(510px, 67%);
+  }
+  .views {
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px;
+  }
+  .views .divider {
+    height: 1px;
+    width: 23px;
+    margin: 2px 0;
+  }
+  .brand {
+    height: 55px;
+    gap: 8px;
+    padding: 6px 12px 7px 6px;
+    border-radius: 20px;
+  }
+  .brand-title b {
+    font-size: 16px;
+  }
+  .crest {
+    width: 39px;
+    height: 39px;
+    border-radius: 14px;
+  }
+  .crest img {
+    width: 28px;
+    height: 28px;
+  }
+  .rail button {
+    width: 51px;
+    height: 57px;
+  }
+  .clock {
+    height: 51px;
+    padding: 5px 8px 6px;
+    gap: 2px;
+  }
+}
+@container game (max-width:840px) {
+  .actions,
+  .revise {
+    gap: 3px;
+  }
+  .brand {
+    height: 48px;
+  }
+  .brand-title b {
+    font-size: 15px;
+  }
+  .brand-title > span {
+    max-width: 94px;
+    font-size: 12px;
+  }
+  .crest {
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
+  }
+  .conditions {
+    gap: 5px;
+    padding: 0;
+  }
+  .clock .divider {
+    margin-inline: 2px;
+  }
+  .weather-icon {
+    width: 31px;
+    height: 31px;
+  }
+  .weather-icon svg {
+    width: 21px;
+  }
+  .tool.shell {
+    width: 38px;
+    height: 38px;
+  }
+  .revise {
+    padding: 1px 3px;
+  }
+  .revise .tool {
+    width: 30px;
+    height: 34px;
+  }
+  .revise svg {
+    width: 16px;
+  }
+  .actions .immerse {
+    display: none;
+  }
+  .rate {
+    width: 35px;
+    font-size: 14px;
+  }
+  .composer {
+    width: min(74%, 490px);
+  }
+  .compose {
+    min-height: 56px;
+    padding: 6px 9px 8px 6px;
+    gap: 4px;
+  }
+  .mic {
+    height: 43px;
+    width: 43px;
+  }
+  .send {
+    width: 37px;
+    height: 37px;
+  }
+  .rail {
+    padding: 6px 4px;
+    gap: 2px;
+  }
+  .rail button {
+    width: 46px;
+    height: 54px;
+  }
+  .rail svg {
+    width: 21px;
+    height: 21px;
+  }
+}
+@container game (max-width:650px) {
+  .clock {
+    position: static;
+    transform: none;
+    gap: 2px;
+    height: 45px;
+  }
+  .brand {
+    gap: 5px;
+    padding-right: 9px;
+  }
+  .brand-title b {
+    font-size: 14px;
+    letter-spacing: 0;
+  }
+  .actions {
+    position: absolute;
+    top: 58px;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .revise {
+    flex-direction: column;
+    padding: 4px 3px;
+    gap: 0;
+  }
+  .revise .tool {
+    width: 32px;
+    height: 31px;
+  }
+  .conditions > span {
+    min-width: 40px;
+  }
+  .conditions > span span {
+    font-size: 11px;
+  }
+  .conditions > span b {
+    font-size: 13px;
+  }
+  .clock .divider {
+    margin-inline: 1px;
+  }
+  .clock .playback {
+    width: 27px;
+    height: 27px;
+  }
+  .rate {
+    font-size: 13px;
+    width: 29px;
+  }
+  .weather-icon {
+    width: 25px;
+    height: 25px;
+  }
+  .composer {
+    bottom: calc(15px + var(--bottom));
+    width: calc(100% - 24px - var(--left) - var(--right));
+    gap: 9px;
+  }
+  .chat-log {
+    bottom: calc(var(--bottom) + 167px);
+    width: 39px;
+    height: 39px;
+  }
+  .views {
+    bottom: calc(var(--bottom) + 167px);
+    flex-direction: row;
+  }
+  .views .divider {
+    width: 1px;
+    height: 17px;
+  }
+  .rail {
+    top: calc(var(--top) + 74px);
+    transform: none;
+    flex-direction: row;
+    border-radius: 18px;
+    padding: 2px 4px 4px;
+  }
+  .rail button {
+    width: 46px;
+    height: 50px;
+    font-size: 12px;
+    gap: 3px;
+  }
+  .answer .lines strong {
+    font-size: 14px;
+  }
+  .answer .lines > * {
+    -webkit-line-clamp: 2;
+  }
+  .answer {
+    max-width: 94%;
+    padding-left: 39px;
+  }
+  .portrait {
+    width: 50px;
+    height: 50px;
+  }
+  .toast {
+    top: calc(var(--top) + 136px);
+  }
+  .pin .guji-label {
+    display: none;
+  }
+}
+@container game (max-width:390px) {
+  .brand .crest {
+    display: none;
+  }
+  .brand {
+    padding: 5px 10px 6px;
+    border-radius: 15px;
+    height: 45px;
+  }
+  .brand-title b {
+    font-size: 14px;
+  }
+  .brand-title > span {
+    max-width: 75px;
+  }
+  .rate {
+    width: 26px;
+    font-size: 12px;
+    gap: 0;
+  }
+  .compose textarea {
+    font-size: 15px;
+  }
+  .mic {
+    width: 40px;
+    height: 40px;
+  }
+  .clock {
+    padding: 4px 6px;
+    height: 44px;
+  }
+  .clock .divider {
+    display: none;
+  }
+  .meter {
+    gap: 3px;
+  }
+}
+@container game (max-width:328px) {
+  .clock .rate:last-child {
+    display: none;
+  }
+  .compose textarea {
+    font-size: 14px;
+  }
+  .composer .answer {
+    padding-left: 28px;
+  }
+  .portrait {
+    width: 39px;
+    height: 39px;
+  }
+}
+html[data-layout="landscape"] .inspecting .playfield {
+  margin: 0;
+  overflow: hidden;
+}
+@media (max-height: 760px) {
+  html[data-layout="landscape"] .composer {
+    gap: 7px;
+    bottom: calc(11px + var(--bottom));
+  }
+  html[data-layout="landscape"] .compose {
+    padding-block: 5px 6px;
+    min-height: 54px;
+  }
+  html[data-layout="landscape"] .mic {
+    height: 42px;
+    width: 42px;
+  }
+  html[data-layout="landscape"] .answer {
+    min-height: 38px;
+    padding-block: 2px;
+  }
+  html[data-layout="landscape"] .answer .lines > * {
+    -webkit-line-clamp: 1;
+  }
+  html[data-layout="landscape"] .portrait {
+    height: 49px;
+    width: 49px;
+    left: -2px;
+  }
+}
+@media (max-height: 600px) {
+  html[data-layout="landscape"] {
+    --gap: 10px;
+    --side: clamp(268px, 39vw, 326px);
+  }
+  html[data-layout="landscape"] .brand {
+    height: 42px;
+    padding: 3px 10px 5px 5px;
+    gap: 6px;
+  }
+  html[data-layout="landscape"] .brand-title b {
+    font-size: 14px;
+  }
+  html[data-layout="landscape"] .brand-title > span {
+    font-size: 11px;
+    line-height: 14px;
+  }
+  html[data-layout="landscape"] .crest {
+    width: 33px;
+    height: 33px;
+  }
+  html[data-layout="landscape"] .clock {
+    padding-block: 3px 4px;
+    height: 43px;
+  }
+  html[data-layout="landscape"] .rail {
+    top: 50%;
+    transform: translateY(-50%);
+    flex-direction: column;
+    padding: 4px;
+    border-radius: 18px;
+    gap: 2px;
+  }
+  html[data-layout="landscape"] .rail button {
+    width: 43px;
+    height: 44px;
+    font-size: 12px;
+    gap: 1px;
+  }
+  html[data-layout="landscape"] .rail svg {
+    width: 18px;
+    height: 18px;
+  }
+  html[data-layout="landscape"] .views {
+    flex-direction: row;
+    bottom: calc(var(--bottom) + 9px);
+    padding: 1px 3px 3px;
+  }
+  html[data-layout="landscape"] .views .tool {
+    width: 30px;
+    height: 30px;
+  }
+  html[data-layout="landscape"] .views .divider {
+    width: 1px;
+    height: 16px;
+  }
+  html[data-layout="landscape"] .chat-log {
+    bottom: calc(var(--bottom) + 9px);
+    width: 36px;
+    height: 36px;
+  }
+  html[data-layout="landscape"] .composer {
+    width: clamp(298px, 55cqw, 480px);
+    bottom: calc(var(--bottom) + 7px);
+    gap: 6px;
+  }
+  html[data-layout="landscape"] .answer {
+    padding: 2px 6px 2px 35px;
+    min-height: 34px;
+  }
+  html[data-layout="landscape"] .portrait {
+    width: 41px;
+    height: 41px;
+    left: -5px;
+  }
+  html[data-layout="landscape"] .answer .lines {
+    padding: 1px;
+    font-size: 13px;
+  }
+  html[data-layout="landscape"] .answer .lines strong {
+    font-size: 13px;
+  }
+  html[data-layout="landscape"] .compose {
+    padding: 4px 7px 5px 5px;
+    min-height: 42px;
+  }
+  html[data-layout="landscape"] .compose textarea {
+    font-size: 14px;
+  }
+  html[data-layout="landscape"] .mic,
+  html[data-layout="landscape"] .send {
+    width: 34px;
+    height: 34px;
+  }
+  html[data-layout="landscape"] .mic svg {
+    width: 20px;
+  }
+  html[data-layout="landscape"] .answer .tool {
+    height: 27px;
+    width: 27px;
+  }
+  html[data-layout="landscape"] .shelf {
+    margin: calc(6px + var(--top)) calc(6px + var(--right)) calc(6px + var(--bottom)) 0;
+  }
+  html[data-layout="landscape"] .shelf-body {
+    padding: 0 14px 16px;
+  }
+  html[data-layout="landscape"] .pane-head {
+    padding: 8px 10px 8px 16px;
+    margin-bottom: 10px;
+  }
+  html[data-layout="landscape"] .inspecting .rail,
+  html[data-layout="landscape"] .inspecting .actions,
+  html[data-layout="landscape"] .inspecting .chat-log,
+  html[data-layout="landscape"] .inspecting .views,
+  html[data-layout="landscape"] .inspecting .answer {
+    display: none;
+  }
+  html[data-layout="landscape"] .inspecting .clock {
+    position: static;
+    transform: none;
+  }
+  html[data-layout="landscape"] .inspecting .brand-title,
+  html[data-layout="landscape"] .pin {
+    display: none;
+  }
+  html[data-layout="landscape"] .inspecting .brand {
+    padding: 4px;
+    display: grid;
+    place-items: center;
+  }
+  html[data-layout="landscape"] .inspecting .crest {
+    display: grid;
+  }
+  html[data-layout="landscape"] .toast {
+    top: calc(var(--top) + 59px);
+  }
+}
+html[data-layout="landscape"][data-viewport-short="true"] .rail button {
+  height: 39px;
+}
+html[data-layout="landscape"][data-viewport-short="true"] .rail {
+  top: 52%;
+}

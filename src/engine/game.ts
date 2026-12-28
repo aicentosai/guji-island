@@ -1,0 +1,773 @@
+import { wav } from "../bridge/pcm";
+import { remember, type Line } from "../cinema/memory";
+import { readSaved, storageKey, type Saved } from "../bridge/english";
+import { silence } from "../bridge/reader";
+import type { Stage } from "../art/stage";
+import { blank } from "../bridge/protocol";
+import { restoreCopy } from "./backup";
+import { edit } from "./changes";
+import { splitRecords } from "./records";
+import { native, start } from "./library";
+import { CreationQueue, type Task } from "./queue";
+import { recipe } from "./recipes";
+import { advance, attach } from "./rules";
+import { Runner } from "../bridge/runner";
+import { RepairDesk } from "../repair/desk";
+import * as store from "./storage";
+import {
+  type Book,
+  type Change,
+  type Library,
+  type Meta,
+  type Recipe,
+  type Snapshot,
+  type Work,
+  type World,
+  clock,
+  dayNo,
+  num,
+  one,
+  stamp,
+} from "./types";
+export type { Task } from "./queue";
+
+export type Tab =
+  | "objects"
+  | "laws"
+  | "events"
+  | "timeline"
+  | "detail"
+  | "log"
+  | "species"
+  | "worlds"
+  | "sky"
+  | "english"
+  | "help"
+  | "trace";
+function seed() {
+  return crypto.getRandomValues(new Uint32Array(1))[0] % 9999999;
+}
+export class Game {
+  book: Book = { id: "loading", world: start("晴芽岛", "island", 1) };
+  get w() {
+    return this.book.world;
+  }
+  library: Library = { ...native };
+  speed = 1;
+  playing = 1;
+  stepTo = 0;
+  reportKey?: string;
+  selected?: string;
+  tab?: Tab;
+  event?: number;
+  operationsOnly = false;
+  compare = false;
+  review = () => {
+    this.panel("log");
+    this.compare = true;
+    this.notify();
+  };
+
+  keepVoice = localStorage.getItem("genesis-voice-" + store.profileId) === "on";
+  voiceRevision = 0;
+  retainVoice = (on: boolean) => {
+    this.keepVoice = on;
+    try {
+      localStorage.setItem("genesis-voice-" + store.profileId, on ? "on" : "off");
+    } catch {
+      this.toast("偏好只在本次有效。");
+    }
+    this.notify();
+  };
+  newRecording = (pcm?: string) => {
+    if (!pcm || !this.keepVoice) return;
+    try {
+      return { key: store.uuid(), blob: wav(pcm) };
+    } catch {
+      this.toast("这句录音没能保存，文字仍会保留。");
+      return;
+    }
+  };
+  reel?: Line;
+  watch = (line: Line) => {
+    if (this.recording || this.repair.issue || this.switching) return;
+    silence();
+    this.reel = line;
+    this.notify();
+  };
+  closeReel = () => {
+    this.reel = undefined;
+    this.notify();
+  };
+  moving = false;
+  dragging?: { id: string; axis: "height" | "ground"; previous?: string };
+  dragState = (id?: string, axis?: "height" | "ground", commit?: boolean) => {
+    if (id && axis) {
+      this.dragging = { id, axis, previous: this.selected };
+      this.selected = id;
+      // Ignore any world tick already in flight. Changes are committed only on pointerup.
+      this.revision++;
+    } else {
+      if (this.dragging && !commit) this.selected = this.dragging.previous;
+      this.dragging = undefined;
+    }
+    this.notify();
+  };
+  place = (op: Change) => {
+    const e = one(this.w, op.id);
+    if (!e || this.switching || this.repair.running) return;
+    const name = e.name;
+    this.apply(op.height == null ? "移动 " + name : name + " · 离地 " + op.height.toFixed(2), [op]);
+  };
+  hidden = false;
+
+  repair = new RepairDesk(this);
+  active?: Task;
+  queue: Task[] = [];
+  failed?: Task;
+  stage?: Stage;
+  note = "";
+  error = "";
+  status = "loading";
+  storing = false;
+  unsaved = false;
+  metas: Meta[] = [];
+  snapshots: Snapshot[] = [];
+  history: Snapshot[] = [];
+  future: Snapshot[] = [];
+  draft = "";
+  recording = false;
+  translation = "";
+  saved = readSaved();
+  practice = (line: string) => {
+    this.rehearsal = line;
+    this.error = "";
+    this.panel();
+  };
+  toggleSaved = (s: Saved) => {
+    const k = s.text.toLowerCase();
+    const had = this.saved.some((a) => a.text.toLowerCase() === k);
+    const next = had ? this.saved.filter((a) => a.text.toLowerCase() !== k) : [s, ...this.saved];
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      this.saved = next;
+      this.toast(had ? "已移出收藏" : "词组已收藏，英语助手里可以复习。");
+    } catch {
+      this.toast("本机存储空间不足，收藏未保存。");
+    }
+  };
+  zhDraft = "";
+  lessonTab: "translate" | "suggest" | "saved" = "suggest";
+  rehearsal = "";
+  translate = (text: string) => {
+    this.zhDraft = text;
+    this.lessonTab = "translate";
+    this.draft = "";
+    this.translation = "";
+    this.rehearsal = "";
+    this.panel("english");
+    this.toast("中文已放入英语助手，翻译后请用英语表达。");
+  };
+  cn = false;
+  showHint = true;
+  words = {
+    en: "What should we create together?",
+    cn: "我们一起创造点什么？",
+    since: 0,
+    no: 0,
+  };
+  recipes: Recipe[] = [];
+  private lastSpeak = 0;
+  private revision = 0;
+  private next = 0;
+  private runner = new Runner();
+  private signals = new Set<() => void>();
+  private version = 0;
+  get highlighted() {
+    if (
+      this.tab ||
+      this.selected ||
+      !this.words.no ||
+      this.hidden ||
+      this.moving ||
+      this.active ||
+      !this.showHint
+    )
+      return;
+    const t = this.w.history.findLast((item) => item.no === this.words.no);
+    if (t?.source === "player" || t?.source === "system") return;
+    const actor = t?.actors.find((id) => {
+      const e = one(this.w, id);
+      return e && (e.fx.visible ?? e.data.visible) !== false;
+    });
+    if (t && actor)
+      return {
+        id: actor,
+        no: t.no,
+        name: one(this.w, actor)!.name,
+        source: t.source,
+      };
+  }
+  private starting = false;
+  switching = false;
+
+  private lockId = 0;
+
+  private lastEmit = 0;
+  private lastPersist = 0;
+  private noteTimer = 0;
+
+  constructor() {
+    this.cn = localStorage.getItem("genesis-cn") === "1";
+  }
+  subscribe = (fn: () => void) => {
+    this.signals.add(fn);
+    return () => {
+      this.signals.delete(fn);
+    };
+  };
+  value = () => this.version;
+  notify = () => {
+    this.version++;
+    this.signals.forEach((fn) => fn());
+  };
+  toast = (s: string) => {
+    this.note = s;
+    window.clearTimeout(this.noteTimer);
+    this.noteTimer = window.setTimeout(() => {
+      this.note = "";
+      this.notify();
+    }, 3700);
+    this.notify();
+  };
+  warn = (s: string) => {
+    this.repair.notice = undefined;
+    this.error = s;
+    this.notify();
+  };
+  say = (en: string, cn: string, no = 0) => {
+    this.reportKey = undefined;
+    this.words = { en, cn, since: Date.now(), no };
+    this.lastSpeak = Date.now();
+    this.showHint = true;
+    this.notify();
+  };
+  async begin() {
+    if (this.starting) return;
+    this.starting = true;
+    try {
+      const [id, worlds, species, recipes] = await store.open();
+      for (const s of species) this.library[s.kind] = s;
+      this.metas = worlds;
+      this.recipes = recipes;
+      const first = id ? await store.getWorld(id) : undefined;
+      const book = first || {
+        id: store.uuid(),
+        world: start("晴芽岛", "island", seed()),
+      };
+      await this.openBook(book, !first);
+      window.addEventListener("pagehide", () => {
+        this.abortAll();
+        this.persist();
+        this.status = "asleep";
+      });
+      window.addEventListener("pageshow", (e) => {
+        if (e.persisted) location.reload();
+      });
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) this.persist();
+        this.next = performance.now();
+      });
+      this.status = "ready";
+      requestAnimationFrame(this.loop);
+      this.notify();
+    } catch (e) {
+      this.status = "broken";
+      this.warn("无法打开浏览器的本地存档。请确认允许网站储存数据后刷新。" + String(e));
+    }
+  }
+  async importBackup(file: File) {
+    if (this.switching || this.active || this.queue.length || this.repair.running) {
+      this.toast("请等待当前创作结束。");
+      return;
+    }
+    this.pause();
+    this.switching = true;
+    this.toast("正在本机检查备份…");
+    try {
+      const { world, assets, lib, takes } = await restoreCopy(
+        file,
+        this.library,
+        new AbortController().signal,
+      );
+      await this.persist();
+      this.library = lib;
+      this.switching = false;
+      await this.openBook({ world, id: store.uuid(), from: "本地备份" }, true, assets, takes);
+      this.pause();
+      this.toast("副本已打开，原世界保持不变。");
+    } catch (e) {
+      this.toast((e instanceof Error ? e.message : "无法读取备份文件。").slice(0, 120));
+    } finally {
+      this.switching = false;
+      this.notify();
+    }
+  }
+  private async openBook(
+    book: Book,
+    fresh: boolean,
+    assets?: store.Commit["assets"],
+    imported?: store.Commit["imported"],
+  ) {
+    if (this.switching) return;
+    this.switching = true;
+    this.revision++;
+    try {
+      this.abortAll();
+      this.runner.reset();
+      const copies = await store.getSnapshots(book.id);
+      book.world.traits.balance ??= true;
+      splitRecords(book.world);
+      for (const l of book.world.laws) {
+        const r = recipe(book.world, l, this.library);
+        if (!this.recipes.some((b) => b.key === r.key)) this.recipes.push(r);
+      }
+      this.book = book;
+      this.snapshots = copies;
+      this.history = copies
+        .filter((s) => s.time <= book.world.minute && s.label.startsWith("之前 · "))
+        .slice(0, 24)
+        .reverse();
+      this.future = [];
+      this.stepTo = 0;
+      this.playing = 1;
+      this.speed = book.paused ? 0 : 1;
+      this.selected = undefined;
+      this.tab = undefined;
+      this.moving = false;
+      this.error = "";
+      this.failed = undefined;
+      this.draft = "";
+      this.rehearsal = "";
+      this.translation = "";
+      this.zhDraft = "";
+      silence();
+      try {
+        const last = sessionStorage.getItem("guji-retry-" + book.id);
+        if (last) {
+          this.draft = last;
+          this.toast("已找回上次未完成的原话。");
+        }
+      } catch {}
+      this.stage?.reset();
+      this.note = "";
+      this.hidden = false;
+
+      if (fresh)
+        this.withPin(store.capture(this.book, "世界诞生"), assets, undefined, undefined, imported);
+      else this.persist({ recipes: this.recipes });
+      const last = this.w.history.findLast((t) => !t.operation);
+      if (fresh && !book.from)
+        this.say(
+          this.w.mode === "island"
+            ? "What should we create together?"
+            : "It's just us. What comes first?",
+          this.w.mode === "island" ? "今天想让岛上多点什么？" : "这里只有我们，先创造什么呢？",
+        );
+      else this.say(last?.en || "Shall we explore?", last?.title || "一起去探索吧。", last?.no);
+      this.showHint = true;
+    } finally {
+      this.switching = false;
+      this.next = performance.now();
+      this.notify();
+    }
+  }
+  async switchWorld(id: string) {
+    if (this.switching || id === this.book.id) return;
+    await this.persist();
+    const other = await store.getWorld(id);
+    if (other) await this.openBook(other, false);
+    else this.warn("找不到这个本地存档。");
+  }
+  async create(name: string, mode: World["mode"], at?: Snapshot) {
+    if (this.switching) return;
+    const from = at ? at.world.name + " · " + stamp(at.time) : undefined;
+    await this.persist();
+    const title =
+      name.trim().slice(0, 30) ||
+      (at ? at.world.name + " · 分支" : mode === "blank" ? "白色房间" : "新芽岛");
+    const w = at ? structuredClone(at.world) : start(title, mode, seed());
+    w.name = title;
+    await this.openBook({ id: store.uuid(), world: w, from }, true);
+    if (at) {
+      this.pause();
+      this.toast("已另存分支，原来的世界还在。");
+    }
+  }
+  rename(name: string) {
+    if (!name.trim()) return;
+    this.w.name = name.trim().slice(0, 30);
+    this.persist();
+    this.notify();
+  }
+  persist(part: store.Commit = {}) {
+    if (!this.book.id || this.book.id === "loading" || this.status === "asleep") return;
+    this.book.paused = this.speed === 0;
+    const m = store.summary(this.book);
+    this.metas = [m, ...this.metas.filter((a) => a.id !== m.id)];
+    this.lastPersist = performance.now();
+    this.storing = true;
+    const id = ++this.lockId;
+    return store
+      .write(this.book, part)
+      .then(() => {
+        if (id === this.lockId) {
+          this.storing = false;
+          this.unsaved = false;
+          this.notify();
+        }
+      })
+      .catch(() => {
+        this.storing = false;
+        this.unsaved = true;
+        this.speed = 0;
+        this.warn("本地存储空间不足或不可写。已暂停世界，请保持此页打开，并导出世界备份。");
+      });
+  }
+  private withPin(
+    pin: Snapshot,
+    assets?: store.Commit["assets"],
+    take?: store.Commit["take"],
+    recording?: store.Recording,
+    imported?: store.Commit["imported"],
+  ) {
+    this.snapshots.unshift(pin);
+    const obsolete = this.snapshots
+      .filter((s) => !s.label.startsWith("书签") && s.label !== "世界诞生")
+      .slice(35);
+    this.snapshots = this.snapshots.filter((s) => !obsolete.includes(s));
+    this.persist({
+      take,
+      recording,
+      imported,
+      pin,
+      assets,
+      recipes: this.recipes,
+      prune: obsolete.map((s) => s.key),
+    });
+  }
+  pin(label = "书签") {
+    this.withPin(store.capture(this.book, label));
+    if (label.startsWith("书签")) this.toast("已保存这个时刻，可从「时光」创建分支。");
+    this.notify();
+  }
+  restore(p: Snapshot) {
+    this.abortAll();
+    this.runner.reset();
+    this.revision++;
+    this.book.world = structuredClone(p.world);
+    splitRecords(this.w);
+    this.stage?.reset();
+    this.selected = undefined;
+    this.moving = false;
+    this.error = "";
+    this.failed = undefined;
+    this.speed = 0;
+    this.stepTo = 0;
+    this.tab = undefined;
+    this.persist();
+    this.say("We are back at " + clock(p.time) + ".", "已回到 " + stamp(p.time) + "，点播放继续。");
+  }
+  undo = () => {
+    const p = this.history.pop();
+    if (!p) {
+      this.toast("还没有可撤销的改动。");
+      return;
+    }
+    const now = store.capture(this.book, "撤销前 · " + stamp(this.w.minute));
+    this.future.push(now);
+    this.withPin(now);
+    this.restore(p);
+  };
+  redo = () => {
+    const future = this.future.pop();
+    if (!future) return;
+    const before = store.capture(this.book, "之前 · 恢复");
+    this.history.push(before);
+    this.restore(future);
+  };
+  pause = () => {
+    this.speed = 0;
+    this.stepTo = 0;
+    this.persist();
+    this.notify();
+  };
+  play = (k = this.playing) => {
+    this.next = performance.now();
+    this.playing = k;
+    this.stepTo = 0;
+    this.speed = k;
+    this.notify();
+  };
+  tomorrow = () => {
+    this.pin("快进之前");
+    this.stepTo = (Math.floor(this.w.minute / 1440) + 1) * 1440 + 480;
+    this.speed = 20;
+    this.notify();
+  };
+  private loop = (now: number) => {
+    requestAnimationFrame(this.loop);
+    if (
+      this.status !== "ready" ||
+      document.hidden ||
+      !this.speed ||
+      this.switching ||
+      this.busy ||
+      this.dragging ||
+      this.repair.running
+    ) {
+      this.next = now;
+      return;
+    }
+    if (now < this.next) return;
+    const interval = 250 / this.speed;
+    let n = 1 + Math.floor((now - this.next) / interval);
+    n = Math.min(this.stepTo ? 35 : 8, n);
+    if (this.stepTo) n = 32;
+    this.next = Math.max(now - 160, this.next + n * interval);
+    if (this.stepTo) this.next = now;
+    void this.step(n);
+  };
+  private busy = false;
+  private async step(n: number) {
+    const epoch = this.revision,
+      w = this.w;
+    this.busy = true;
+    try {
+      while (n-- && this.speed > 0 && epoch === this.revision) {
+        const before = w.serial;
+        const reports = w.laws.some((r) => r.on) ? await this.runner.exec(w) : [];
+        if (
+          epoch !== this.revision ||
+          this.switching ||
+          !this.speed ||
+          document.hidden ||
+          this.dragging ||
+          this.repair.running
+        )
+          break;
+        advance(w, this.library, reports, this.repair.lawFailure);
+        if (w.minute % 1440 === 0) this.pin("新的一天 · 第 " + dayNo(w.minute) + " 天");
+        if (this.stepTo && w.minute >= this.stepTo) {
+          this.pause();
+          const events = w.history.filter((x) => x.time > w.minute - 1440 && x.source !== "player");
+          const base = this.snapshots.find((s) => s.label === "快进之前");
+          const fresh = base ? w.entities.filter((e) => !one(base.world, e.id)) : [];
+          const highlight =
+            events.findLast((t) => t.source === "law") ||
+            events.findLast((t) => t.source === "guji") ||
+            events.at(-1);
+          this.say(
+            fresh.length
+              ? "I spotted " +
+                  fresh.length +
+                  (fresh.length === 1 ? " newcomer" : " newcomers") +
+                  "! Want to take a look?"
+              : highlight?.source === "guji"
+                ? highlight.en
+                : "The sun is up. Let's see what changed.",
+            highlight
+              ? highlight.title + " · 过去一天有 " + events.length + " 条足迹。"
+              : "太阳升起来了。你想改变什么？",
+            highlight?.no,
+          );
+          this.reportKey = base?.key;
+          this.notify();
+          this.persist();
+          break;
+        }
+        if (w.serial !== before) {
+          const x = w.history.at(-1)!;
+
+          if (
+            !this.stepTo &&
+            Date.now() - this.lastSpeak > (x.source === "law" ? 10000 : 21000) &&
+            x.source !== "player"
+          ) {
+            this.say(x.en, x.title, x.no);
+          }
+        }
+      }
+      const t = performance.now();
+      if (t - this.lastEmit > 132) {
+        this.notify();
+        this.lastEmit = t;
+      }
+      if (t - this.lastPersist > 5000) this.persist();
+    } catch (err) {
+      if (epoch === this.revision) {
+        this.pause();
+        this.warn(String(err));
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+  panel = (t?: Tab, operationsOnly = false) => {
+    if (this.recording && t) {
+      this.toast("请先结束录音。");
+      return;
+    }
+    if (t === "events") this.operationsOnly = operationsOnly;
+    if (t === "log") this.compare = false;
+    this.tab = t;
+    this.moving = false;
+    this.notify();
+  };
+  select = (id?: string, focus = false) => {
+    if (this.recording) return;
+    this.selected = id;
+    this.tab = id ? "detail" : undefined;
+    this.moving = false;
+    if (id && focus) this.stage?.focus(id);
+    this.notify();
+  };
+  tap = (id?: string, point?: { x: number; z: number }) => {
+    if (this.moving && point && this.selected) {
+      this.place({ op: "place", id: this.selected, ...point });
+      this.moving = false;
+      this.notify();
+      return;
+    }
+    if (!id) {
+      this.select();
+      return;
+    }
+    const e = one(this.w, id);
+    if (!e) return;
+    this.select(id);
+    this.touch(id);
+  };
+  touch(id: string) {
+    const e = one(this.w, id);
+    if (!e) return;
+    this.revision++;
+    e.touched = this.w.minute;
+    this.stage?.flash(id);
+    if (e.id === "guji") {
+      const need = num(e, "hunger") >= 52;
+      const note = this.w.history.findLast((i) => i.actors.includes("guji") && i.source !== "player");
+      this.say(
+        need
+          ? "I'm a little hungry. Where can I find a snack?"
+          : note?.en || "I wonder what could live here.",
+        need ? "我有点饿，哪里有吃的？" : note?.title || "我在想，这里还能住下谁呢？",
+        need ? 0 : note?.no,
+      );
+    }
+    this.notify();
+  }
+  seen = (no: number) => {
+    this.event = no;
+    this.panel("trace");
+  };
+  retain = (text: string) => {
+    const key = "guji-retry-" + this.book.id;
+    try {
+      if (text) sessionStorage.setItem(key, text);
+      else sessionStorage.removeItem(key);
+    } catch {}
+  };
+  draftText = (text: string) => {
+    this.draft = text;
+    if (!text && !this.active && !this.queue.length) this.retain("");
+    this.notify();
+  };
+  commit(work: Work, requestText: string, lib: Library, select = true, pcm?: string, soundId?: string) {
+    if (this.dragging) this.stage?.drag.cancel();
+    const prior = this.w;
+    const snapshot = structuredClone(prior);
+    const affected = edit(snapshot, lib, work, requestText);
+    attach(snapshot, lib);
+    const recording = work.origin === "voice" ? this.newRecording(pcm) : undefined;
+    if (work.origin === "voice" && snapshot.archive.length)
+      snapshot.archive.at(-1)!.recording = recording?.key ?? soundId;
+    const changes = work.laws.length + work.ops.length;
+    const pin = changes ? store.capture(this.book, "之前 · " + requestText.slice(0, 70)) : undefined;
+    this.revision++;
+    this.book.world = snapshot;
+    this.library = lib;
+    for (const l of snapshot.laws.filter((l) => work.laws.some((a) => a.id === l.id))) {
+      const r = recipe(snapshot, l, lib);
+      if (!this.recipes.some((b) => b.key === r.key)) this.recipes.push(r);
+    }
+    if (pin) {
+      this.history.push(pin);
+      this.history = this.history.slice(-30);
+      this.future = [];
+      this.withPin(
+        pin,
+        work.species.map((s) => lib[s.kind]),
+        remember(prior, snapshot, work, affected),
+        recording,
+      );
+    } else this.persist({ assets: work.species.map((s) => lib[s.kind]), recording });
+    if (this.selected && !one(snapshot, this.selected)) {
+      this.selected = undefined;
+      if (this.tab === "detail") this.tab = undefined;
+    }
+    const focus = affected.find((x) => one(snapshot, x));
+    if (focus && select) {
+      this.selected = focus;
+      if (this.tab === "detail") this.tab = undefined;
+      const pos = one(snapshot, focus)!;
+      if (Math.hypot(pos.x, pos.z) > 5.6) this.stage?.focus(focus, false);
+    }
+    for (const id of affected.slice(0, 4)) this.stage?.flash(id);
+    this.error = "";
+    if (work.origin === "voice" || work.origin === "typed") {
+      this.rehearsal = "";
+      if (this.tab === "english") this.tab = undefined;
+    }
+    if (work.origin !== "control") this.say(work.en, work.cn);
+    else this.notify();
+    if (!this.speed && work.ops.some((o) => o.op === "signal"))
+      this.toast("口令已收到，点击播放让法则运行。");
+    if (!this.speed && work.laws.length) this.toast("已写入世界法典。点击播放让法则运行。");
+    return affected;
+  }
+  apply = (label: string, ops: Change[], en = "") => {
+    try {
+      const work = blank(en, label, ops);
+      work.origin = "control";
+      const custom = ops.some((op) => op.op === "create" && !!this.library[op.kind || ""]?.source);
+      if (custom) this.enqueue(label, undefined, false, work);
+      else this.commit(work, label, this.library, false);
+    } catch (e) {
+      this.warn(String(e));
+    }
+  };
+  add = (kind: string) => {
+    const s = this.library[kind];
+    if (!s) return;
+    const cmd = blank("Meet our new " + s.en + "!", "新增" + s.title, [{ op: "create", kind }]);
+    this.panel();
+    this.enqueue("Add a " + s.en, undefined, false, cmd);
+  };
+  dismiss = () => {
+    this.repair.notice = undefined;
+    this.failed = undefined;
+    this.error = "";
+    this.notify();
+  };
+
+  private work = new CreationQueue(this);
+  enqueue = this.work.enqueue;
+  retry = this.work.retry;
+  cancel = this.work.cancel;
+  abortAll = () => {
+    this.reel = undefined;
+    this.work.abortAll();
+    this.repair.reset();
+  };
+}

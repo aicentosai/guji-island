@@ -1,0 +1,346 @@
+import { ArrowUp, Languages, LoaderCircle, Mic, Sparkles, Square, BookOpen, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { record } from "../bridge/voice";
+import { silence } from "../bridge/reader";
+import { Listen } from "./Reader";
+import { type Game, type Task } from "../engine/game";
+import { one } from "../engine/types";
+import { Btn } from "./controls";
+function Answers({ g }: { g: Game }) {
+  const w = g.words;
+  const recent = g.w.archive.at(-1);
+  const review = recent && recent.origin !== "control" && recent.answer === w.en && w.no === 0;
+  return (
+    <div className="answer shell">
+      <button
+        onClick={() => g.select("guji", true)}
+        title="找到咕叽"
+        aria-label="找到咕叽"
+        className="portrait"
+      >
+        <img src="/guji.png" alt="咕叽" />
+      </button>
+      <button
+        className="lines"
+        onClick={() => (g.reportKey ? g.panel("events") : w.no ? g.seen(w.no) : g.panel("log"))}
+        title={g.reportKey ? "查看一夜变化" : w.no ? "查看原因" : "查看对话"}
+      >
+        <strong lang="en">{w.en}</strong>
+        {g.cn && <span>{w.cn}</span>}
+        {g.reportKey && <span className="report-cta">看看推演结果 ↗</span>}
+      </button>
+      {review && (
+        <button className="compare" type="button" title="对照本次表达" onClick={g.review}>
+          <BookOpen size={14} />
+          对照
+        </button>
+      )}
+      <Listen g={g} label="听咕叽说" text={w.en} />
+      <Btn
+        icon={Languages}
+        label="显示中文"
+        fire={() => {
+          g.cn = !g.cn;
+          localStorage.setItem("genesis-cn", g.cn ? "1" : "0");
+          g.notify();
+        }}
+        pressed={g.cn}
+        size={17}
+      />
+    </div>
+  );
+}
+function JobLine({ g, j }: { g: Game; j: Task }) {
+  const [s, time] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => time(Math.floor((performance.now() - j.start) / 1000)), 750);
+    return () => clearInterval(id);
+  }, [j]);
+  return (
+    <div className="jobs shell">
+      <LoaderCircle size={18} className="spin" />
+      <button className="dots-text" title="查看创作队列" onClick={() => g.panel("log")}>
+        <b>
+          {j.label} · {s} 秒{g.queue.length ? " · 等待 " + g.queue.length : ""}
+        </b>
+        <span>{j.heard || j.text || "原声创作"}</span>
+      </button>
+      <button onClick={() => g.cancel(j)} className="cancel-creation">
+        取消
+      </button>
+    </div>
+  );
+}
+export function Composer({ g }: { g: Game }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const audio = useRef<Awaited<ReturnType<typeof record>> | undefined>(undefined);
+  const [armed, setArmed] = useState(false),
+    [seconds, setSeconds] = useState(-1),
+    [direct, force] = useState(false);
+  const [service, setService] = useState<{
+    provider: string;
+    allowAudio: boolean;
+    localSpeech: boolean;
+  }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/status", { signal: controller.signal })
+      .then((response) => response.json())
+      .then(setService)
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  const offline = service?.provider === "off";
+  const rec = seconds >= 0,
+    level = useRef<HTMLDivElement>(null),
+    alive = useRef(true),
+    rootId = useRef(g.book.id);
+  const send = () => {
+    if (g.draft.trim()) {
+      g.enqueue(g.draft, undefined, direct);
+      force(false);
+    }
+  };
+  const stop = (submit = true) => {
+    const session = audio.current;
+    if (!session) return;
+    audio.current = undefined;
+    setSeconds(-1);
+    g.recording = false;
+    g.notify();
+    const { audio: clip, peak } = session();
+    if (!submit) return;
+    if (peak < 0.004 || clip.length < 7800) {
+      g.toast("没听到完整的话，再试一次吧。");
+      return;
+    }
+    g.enqueue("", clip, direct);
+    force(false);
+  };
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (audio.current) setSeconds((s) => s + 1);
+    }, 1000);
+    const pause = () => {
+      if (document.hidden) stop(false);
+    };
+    document.addEventListener("visibilitychange", pause);
+    return () => {
+      alive.current = false;
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", pause);
+      audio.current?.();
+      g.recording = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (seconds >= 120) stop();
+  }, [seconds]);
+  useEffect(() => {
+    if (g.book.id !== rootId.current) {
+      stop(false);
+      rootId.current = g.book.id;
+      force(false);
+    }
+  }, [g.book.id]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) {
+      el.style.height = "0px";
+      el.style.height = Math.min(el.scrollHeight, 124) + "px";
+    }
+  }, [g.draft, rec, g.tab]);
+  const mic = async () => {
+    if (armed) return;
+    if (audio.current) return stop();
+    if (service && !service.allowAudio && (!service.localSpeech || direct)) {
+      g.toast("语音创作未开启，请使用英文文字。");
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      g.warn("浏览器无法使用麦克风。请在本机浏览器打开或使用键盘。");
+      return;
+    }
+    setArmed(true);
+    const book = g.book.id;
+    try {
+      silence();
+      const session = await record((n) => {
+        level.current?.style.setProperty("--voice", String(n));
+      });
+      if (!alive.current || book !== g.book.id || document.hidden || g.repair.issue) {
+        session();
+        return;
+      }
+      audio.current = session;
+      g.recording = true;
+      g.notify();
+      setSeconds(0);
+    } catch {
+      g.warn("无法录音，请在浏览器中允许麦克风访问。你也可以直接输入。");
+    } finally {
+      setArmed(false);
+    }
+  };
+  const name = one(g.w, g.selected)?.name;
+  return (
+    <div className="composer">
+      {g.moving ? (
+        <div className="moving shell">
+          点击画面放置 {name}
+          <button
+            onClick={() => {
+              g.moving = false;
+              g.notify();
+            }}
+          >
+            取消
+          </button>
+        </div>
+      ) : g.error ? (
+        <div className="warning shell" role="alert">
+          <span>{g.error}</span>
+          {g.failed && (!g.repair.notice || g.repair.notice.kind === "draft") && (
+            <>
+              <button onClick={() => g.retry(true)}>改写</button>
+              {!g.repair.notice && <button onClick={() => g.retry()}>重试</button>}
+            </>
+          )}
+          {g.repair.notice && (
+            <button className="repair-open" onClick={() => g.repair.open(g.repair.notice)}>
+              修复
+            </button>
+          )}
+          <Btn icon={X} label="收起提示" fire={g.dismiss} size={16} />
+        </div>
+      ) : g.active ? (
+        <JobLine g={g} j={g.active} key={g.active.start} />
+      ) : g.rehearsal ? (
+        <div className="rehearsal shell">
+          <div>
+            <small>{rec ? "正在听你说" : "跟着说 · 点麦克风开始"}</small>
+            <strong lang="en">{g.rehearsal}</strong>
+          </div>
+          {!rec && (
+            <>
+              <Listen g={g} text={g.rehearsal} />
+              <Listen g={g} text={g.rehearsal} slow />
+              <Btn
+                icon={X}
+                label="收起提词"
+                size={16}
+                fire={() => {
+                  g.rehearsal = "";
+                  silence();
+                  g.notify();
+                }}
+              />
+            </>
+          )}
+        </div>
+      ) : rec ? null : (
+        g.showHint && <Answers g={g} />
+      )}
+      <div className={"compose shell" + (rec ? " recording" : "")}>
+        <button
+          className="mic"
+          aria-label={rec ? "结束并发送语音" : "开始用英语说话"}
+          onClick={mic}
+          title={
+            rec
+              ? "再点一次发送"
+              : service?.allowAudio
+                ? "点一次录音，再点一次发送，AI 服务可能收到原声"
+                : service?.localSpeech
+                  ? "本机短句识别"
+                  : "语音创作未开启"
+          }
+          disabled={armed}
+        >
+          {rec ? (
+            <Square fill="currentColor" size={18} />
+          ) : armed ? (
+            <LoaderCircle className="spin" />
+          ) : (
+            <Mic size={25} />
+          )}
+        </button>
+        {rec ? (
+          <>
+            <div className="meter" ref={level}>
+              {Array.from({ length: 19 }, (_, i) => (
+                <i key={i} style={{ "--k": Math.sin(17 * i) * 0.47 + 0.51 } as any} />
+              ))}
+            </div>
+            <b className="seconds">
+              <span>{service?.allowAudio ? "可发给 AI" : "本机识别"}</span>
+              {seconds}s / 120s
+            </b>
+            <Btn icon={X} label="放弃录音" fire={() => stop(false)} />
+          </>
+        ) : (
+          <>
+            <textarea
+              rows={1}
+              ref={ref}
+              aria-label="创造指令或问题"
+              value={g.draft}
+              onChange={(e) => g.draftText(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+              placeholder={
+                g.active
+                  ? "继续说，下一个想法是…"
+                  : name
+                    ? "对 " + name + " 说…"
+                    : offline
+                      ? "试试 Make it rain."
+                      : "用英语创造，或问咕叽…"
+              }
+            />
+            <button
+              className="open-helper"
+              aria-label="英语助手"
+              title="找说法、翻译、复习词组"
+              onClick={() => g.panel(g.tab === "english" ? undefined : "english")}
+              aria-pressed={g.tab === "english"}
+            >
+              <BookOpen size={17} />
+              <span>英语助手</span>
+            </button>
+            <Btn
+              icon={Sparkles}
+              label={
+                offline
+                  ? "本机模式 · 未配置 AI"
+                  : direct
+                    ? "已指定 AI · 点击恢复自动"
+                    : "这一次直接交给 AI"
+              }
+              cls="force"
+              pressed={direct}
+              fire={() => {
+                if (offline) return g.toast("本机模式。按 README 配置 AI 后即可自由创作。");
+                force(!direct);
+                g.toast(direct ? "已恢复自动选择" : "下一句直接交给 AI，不匹配本地快捷指令。");
+              }}
+            />
+            <button
+              className="send"
+              title="发送"
+              aria-label="发送"
+              disabled={!g.draft.trim()}
+              onClick={send}
+            >
+              <ArrowUp size={23} />
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,224 @@
+// Optional single-clause shortcuts. Never consume the first half of a creative request.
+import { native } from "../engine/library";
+import { type Change, clock, type Library, num, one, skies, type World } from "../engine/types";
+import { blank } from "./protocol";
+const colors: Record<string, string> = {
+  red: "#eb6251",
+  scarlet: "#ef483e",
+  orange: "#ff9644",
+  yellow: "#ffcb45",
+  pink: "#ff90aa",
+  purple: "#b288ef",
+  lilac: "#c7a2fa",
+  lavender: "#b09dee",
+  blue: "#508bef",
+  green: "#77c745",
+  mint: "#6be2ab",
+  "mint green": "#75eab1",
+  white: "#fff9ee",
+  black: "#3b3747",
+  gold: "#ffb136",
+  golden: "#ffc244",
+  turquoise: "#41d0c4",
+  teal: "#309c94",
+  brown: "#a76e46",
+  "sky blue": "#74cbfc",
+  rainbow: "",
+};
+const counts: Record<string, number> = {
+  a: 1,
+  an: 1,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+};
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[,.!?。！？，]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+const forms = (s: string) => [
+  s,
+  s + "s",
+  s.replace(/y$/, "ie") + "s",
+  s + "es",
+  s.replace(/fly$/, "flies"),
+];
+const match = (t: string, k: string, lib: Library) => {
+  const s = lib[k];
+  return [k, s.title, s.en, ...s.tags].some((x) => forms(norm(x)).includes(t));
+};
+function target(w: World, lib: Library, selected: string | undefined, raw: string) {
+  const t = raw.replace(/^(the|my) /, "");
+  if (/^(it|this|this one|that|that one)$/.test(t)) return one(w, selected);
+  if (t === "guji" || t === "you" || t === "yourself" || t === "咕叽") return one(w, "guji");
+  if (t === "them") return;
+  const exact = w.entities.filter((e) => norm(e.name) === t);
+  const hits = exact.length ? exact : w.entities.filter((e) => match(t, e.kind, lib));
+  if (hits.length === 1) return hits[0];
+  if (/s$/.test(t)) return;
+  return hits.find((e) => e.id === selected);
+}
+export type Fast =
+  ReturnType<typeof blank> | "pause" | "play" | "faster" | "slower" | "undo" | "tomorrow" | undefined;
+export function quick(w: World, lib: Library, text: string, selected?: string): Fast {
+  const calls = w.laws
+    .filter((l) => l.on)
+    .flatMap(
+      (l) =>
+        l.cues
+          ?.filter((c) => norm(c) === norm(text))
+          .map((c) => ({ op: "signal" as const, id: l.id, name: c })) || [],
+    );
+  if (calls.length) return blank("I heard you!", "已喊出口令", calls);
+  const s = norm(text.trim())
+    .replace(/^(please |hey guji |guji, |could you |can you |would you )+/, "")
+    .replace(/( for me| please| now)$/, "");
+  if (
+    !s ||
+    s.length > 128 ||
+    /\b(and|except|when|if|then|while|until|after|before|every|whenever|unless|during|always|at night)\b/.test(
+      s,
+    )
+  )
+    return;
+  if (/^(pause|pause time|stop time|freeze time|暂停|暂停时间)$/.test(s)) return "pause";
+  if (/^(play|resume|resume time|restart time|continue|继续|恢复时间)$/.test(s)) return "play";
+  if (/^(speed up time|speed up|快进|加速时间)$/.test(s)) return "faster";
+  if (/^(slow down time|慢一点|放慢时间)$/.test(s)) return "slower";
+  if (/^(next day|tomorrow|skip to tomorrow|明天)$/.test(s)) return "tomorrow";
+  if (/^(undo|undo that|撤销)$/.test(s)) return "undo";
+  if (/^(what time is it|what's the time|几点了)$/.test(s))
+    return blank("It's " + clock(w.minute) + ".", "现在是 " + clock(w.minute) + "。");
+  const wc = s.replace(/^(let it |make it |make the weather |start |bring |turn on )/, "");
+  const weather: Record<string, string> = {
+    rain: "rain",
+    rainy: "rain",
+    raining: "rain",
+    sunny: "clear",
+    sunshine: "clear",
+    clear: "clear",
+    "clear skies": "clear",
+    "stop raining": "clear",
+    "stop the rain": "clear",
+    "stop the snow": "clear",
+    snow: "snow",
+    snowy: "snow",
+    snowing: "snow",
+    fog: "fog",
+    foggy: "fog",
+    storm: "storm",
+    stormy: "storm",
+    下雨: "rain",
+    下雪: "snow",
+    晴天: "clear",
+    起雾: "fog",
+  };
+  if (Object.hasOwn(weather, wc)) {
+    const val = weather[wc] as keyof typeof skies;
+    return blank(
+      {
+        clear: "The sky is clearing!",
+        rain: "Here comes the rain!",
+        snow: "It's snowing!",
+        fog: "The mist is rolling in.",
+        storm: "A storm is coming!",
+      }[val],
+      skies[val] + " · 持续约 6 小时",
+      [{ op: "env", data: { weather: val } }],
+    );
+  }
+  if (
+    /^(make it |switch to |turn it into |let it be )?(day|daytime|night|nighttime|sunrise|sunset|noon|dawn|midnight|morning|dusk|白天|夜晚|黄昏)$/.test(
+      s,
+    )
+  ) {
+    const hour = /midnight/.test(s)
+      ? 0
+      : /night|夜晚/.test(s)
+        ? 21
+        : /sunset|dusk|黄昏/.test(s)
+          ? 18.25
+          : /sunrise|dawn/.test(s)
+            ? 6.3
+            : /noon/.test(s)
+              ? 12
+              : 9;
+    return blank("I changed the time.", "时间设为 " + clock(Math.round(hour * 60)), [
+      { op: "env", data: { hour } },
+    ]);
+  }
+  const add = s.match(
+    /^(?:create|add|plant|grow|give me|make|build|i want|put) (a|an|one|two|three|four|five|six|seven|eight|nine|ten|[1-9]) (.+)$/,
+  );
+  if (add) {
+    const shade = Object.keys(colors).find((c) => colors[c] && add[2].startsWith(c + " "));
+    const noun = shade ? add[2].slice(shade.length + 1) : add[2];
+    // Only literal object types are short-circuited. Descriptions, composite commands and novel entities go to the configured provider.
+    const kinds = Object.keys(lib).filter((k) => {
+      const a = lib[k];
+      return (
+        k !== "guji" &&
+        [a.kind, a.title, a.en, ...(native[k] ? a.tags : [])].some((n) => forms(norm(n)).includes(noun))
+      );
+    });
+    if (kinds.length === 1) {
+      const kind = kinds[0],
+        count = counts[add[1]] || +add[1],
+        data = shade ? { color: colors[shade] } : undefined;
+      return blank(
+        count === 1
+          ? "Meet our new " + lib[kind].en.toLowerCase() + "!"
+          : "There are " + count + " new arrivals!",
+        "新增 " + count + " 个" + lib[kind].title,
+        [{ op: "create", kind, count, data }],
+      );
+    }
+  }
+  const edit = s.match(
+    /^(?:make|turn|change|paint|color) (.+?) (?:to |into )?([a-z]+|sky blue|mint green)$/,
+  );
+  if (edit) {
+    const q = target(w, lib, selected, edit[1]);
+    if (q) {
+      const a = edit[2];
+      if ((a === "faster" || a === "slower") && !["companion", "walker", "wing"].includes(q.role))
+        return;
+      const d: Change["data"] =
+        Object.hasOwn(colors, a) && colors[a]
+          ? { color: colors[a] }
+          : a === "bigger" || a === "larger"
+            ? { size: num(q, "size", 1) * 1.3 }
+            : a === "smaller"
+              ? { size: num(q, "size", 1) / 1.3 }
+              : a === "faster"
+                ? { speed: num(q, "speed", 0.04) * 1.6 }
+                : a === "slower"
+                  ? { speed: num(q, "speed", 0.04) / 1.6 }
+                  : a === "glow"
+                    ? { glow: 1.4 }
+                    : undefined;
+      if (d)
+        return blank(q.name + " looks different now!", q.name + " 的属性改变了", [
+          { op: "change", id: q.id, data: d },
+        ]);
+    }
+  }
+  const rename = s.match(/^(?:name|call|rename) (it|this|this one|the [a-z]+) ([a-z]{2,15})$/);
+  if (rename) {
+    const e = target(w, lib, selected, rename[1]),
+      name = rename[2][0].toUpperCase() + rename[2].slice(1);
+    if (e)
+      return blank("Hello, " + name + "!", e.name + " 改名为 " + name, [
+        { op: "change", id: e.id, name },
+      ]);
+  }
+}

@@ -1,0 +1,174 @@
+import "./ui/theme.css";
+import { ChevronRight, Pause, Scan, Sunrise } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from "react";
+import { createRoot } from "react-dom/client";
+import { Game, type Tab } from "./engine/game";
+import { lock } from "./engine/storage";
+import { clock, isNight } from "./engine/types";
+import { installLayoutMode } from "./layout-mode";
+import { Atlas, Detail, Species } from "./ui/Atlas";
+import { Chat, Help, Laws } from "./ui/Book";
+import { Events, TracePanel } from "./ui/Chronicle";
+import { English } from "./ui/Learning";
+import "./ui/learning.css";
+import { Composer } from "./ui/Composer";
+import { Repair } from "./ui/Repair";
+import "./ui/repair.css";
+import { Btn, labels, Scene, Tools, Top } from "./ui/controls";
+import "./ui/panel.css";
+import "./ui/small.css";
+import "./ui/interaction.css";
+import { Climate } from "./ui/Weather";
+import { Time, Worlds } from "./ui/Worlds";
+installLayoutMode();
+const g = new Game();
+const Film = lazy(() => import("./ui/Film"));
+const panels = {
+  objects: Atlas,
+  english: English,
+  laws: Laws,
+  events: Events,
+  trace: TracePanel,
+  detail: Detail,
+  timeline: Time,
+  worlds: Worlds,
+  sky: Climate,
+  log: Chat,
+  help: Help,
+  species: Species,
+};
+function Panel({ tab }: { tab: Tab }) {
+  const Body = panels[tab];
+  const pane = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (pane.current) pane.current.scrollTop = 0;
+  }, [tab, g.event, g.selected]);
+  return (
+    <aside className={"shelf shell tab-" + tab} aria-label={labels[tab]}>
+      <div className="pane-head">
+        <h2>{labels[tab]}</h2>
+        <Btn label="收起侧栏" icon={ChevronRight} fire={() => g.panel()} cls="fold" />
+      </div>
+      <div className="shelf-body" ref={pane}>
+        <Body key={tab === "detail" ? g.selected : tab} g={g} />
+      </div>
+    </aside>
+  );
+}
+function App() {
+  useSyncExternalStore(g.subscribe, g.value);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (g.repair.issue || g.reel) return;
+      if (g.dragging) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          g.stage?.drag.cancel();
+        }
+        return;
+      }
+      if (e.key === "Escape") {
+        if (g.hidden) g.hidden = false;
+        if (g.error) g.dismiss();
+        else if (g.tab || g.moving) g.panel();
+        else g.select();
+        g.notify();
+      }
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.isComposing
+      )
+        return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) g.redo();
+        else g.undo();
+      }
+      if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) {
+        e.preventDefault();
+        if (g.speed) g.pause();
+        else g.play();
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
+  if (g.status !== "ready")
+    return (
+      <div className="landing">
+        <img src="/guji.png" alt="" />
+        <h1>咕叽创世记</h1>
+        <p>
+          {g.status === "locked"
+            ? "这个世界在另一个标签页运行。请回到那里，或关闭它后刷新此页。"
+            : g.error || "正在唤醒世界…"}
+        </p>
+        {g.status !== "loading" && (
+          <button className="action" onClick={() => location.reload()}>
+            重新打开
+          </button>
+        )}
+      </div>
+    );
+  return (
+    <main
+      className={
+        (g.tab ? "inspecting " : "") +
+        (isNight(g.w.minute) ? "night " : "") +
+        (g.moving ? "placing " : "") +
+        (g.dragging ? "dragging " : "") +
+        (g.hidden ? "clean" : "")
+      }
+    >
+      <div className="playfield">
+        <Scene g={g} />
+        {!g.hidden ? (
+          <>
+            <Top g={g} />
+            <Tools g={g} />
+            <Composer g={g} />
+            {g.stepTo > 0 && (
+              <button className="toast jump" onClick={g.pause}>
+                <Sunrise size={17} />
+                正在推演到明早 · {clock(g.w.minute)}
+                <Pause size={16} />
+              </button>
+            )}
+            {!!g.note && !g.stepTo && (
+              <div className="toast" role="status">
+                {g.note}
+              </div>
+            )}
+          </>
+        ) : (
+          <Btn
+            label="显示界面"
+            icon={Scan}
+            cls="shell return"
+            fire={() => {
+              g.hidden = false;
+              g.notify();
+            }}
+          />
+        )}
+      </div>
+      {g.repair.issue && <Repair g={g} />}
+      {g.reel && (
+        <Suspense fallback={<div className="toast">正在打开回放…</div>}>
+          <Film g={g} line={g.reel} />
+        </Suspense>
+      )}
+      {g.tab && !g.hidden && <Panel key={g.tab} tab={g.tab} />}
+    </main>
+  );
+}
+const root = createRoot(document.getElementById("root")!);
+root.render(<App />);
+lock((ok) => {
+  if (ok) void g.begin();
+  else {
+    g.status = "locked";
+    g.notify();
+  }
+});

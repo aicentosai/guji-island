@@ -1,0 +1,274 @@
+import { Download, Mic, Square, Trash2, Upload, Volume2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { Game } from "../engine/game";
+import type { Player, VoiceMode } from "../cinema/player";
+import { record } from "../bridge/voice";
+import { wav } from "../bridge/pcm";
+import { playOriginal, useReader, silence } from "../bridge/reader";
+import { getVoice, removeVoices, setVoice } from "../engine/storage";
+
+export function SavedVoice({ g, id }: { g: Game; id: string }) {
+  const audio = useReader();
+  const [url, show] = useState(""),
+    [ask, confirm] = useState(false);
+  useEffect(() => {
+    let closed = false,
+      resource = "";
+    void getVoice(id)
+      .then((blob) => {
+        if (closed) return;
+        if (blob) resource = URL.createObjectURL(blob);
+        show(resource);
+      })
+      .catch(() => show(""));
+    return () => {
+      closed = true;
+      if (resource) URL.revokeObjectURL(resource);
+    };
+  }, [id, g.voiceRevision]);
+  if (!url) return null;
+  const on = audio.focus === id && audio.phase !== "idle";
+  const remove = async () => {
+    if (!ask) {
+      confirm(true);
+      return;
+    }
+    if (on) silence();
+    try {
+      await setVoice(id, false);
+      g.voiceRevision++;
+      show("");
+      g.toast("已删除这句原声，文字仍保留。");
+    } catch {
+      g.toast("录音没有删除，请重新尝试。");
+    }
+  };
+  return (
+    <div className="voice-row">
+      <button disabled={g.recording} onClick={() => void playOriginal(id, g.toast)}>
+        {on ? <Square size={14} /> : <Volume2 size={16} />}
+        {on ? "停止" : "听原声"}
+      </button>
+      <a
+        href={url}
+        aria-label="保存原声 WAV"
+        title="保存原声 WAV"
+        download={"Guji-" + id.slice(0, 8) + ".wav"}
+      >
+        <Download size={16} />
+      </a>
+      <button aria-label={ask ? "确认删除这句原声" : "删除这句原声"} onClick={remove}>
+        <Trash2 size={15} />
+        {ask && "确认删除"}
+      </button>
+      {ask && (
+        <button aria-label="保留这句原声" onClick={() => confirm(false)}>
+          <X size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+export function VoicePrivacy({ g }: { g: Game }) {
+  const [ask, confirm] = useState(false);
+  return (
+    <div className="paper voice-pref">
+      <div className="split">
+        <b>保留对话原声</b>
+        <button
+          className="switch"
+          role="switch"
+          aria-label="保留对话原声"
+          aria-checked={g.keepVoice}
+          onClick={() => g.retainVoice(!g.keepVoice)}
+        >
+          <i />
+        </button>
+      </div>
+      <p>此设置只控制浏览器留存。语音接入开启时，创作服务也会收到录音。世界备份不含录音。</p>
+      <button
+        className="link danger"
+        onClick={async () => {
+          if (!ask) {
+            confirm(true);
+            return;
+          }
+          try {
+            silence();
+            await removeVoices();
+            confirm(false);
+            g.voiceRevision++;
+            g.toast("本机当前档案下所有世界的原声和补录已清除。");
+          } catch {
+            g.toast("录音没有删除，请重试。");
+          }
+        }}
+      >
+        {ask ? "确认清除所有世界的原声和补录" : "清除本机录音"}
+      </button>
+      {ask && (
+        <button className="link" onClick={() => confirm(false)}>
+          保留
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function VoiceSource({
+  p,
+  blocked,
+  rec,
+  setRec,
+}: {
+  p: Player;
+  blocked: boolean;
+  rec: boolean;
+  setRec: (v: boolean) => void;
+}) {
+  const stop = useRef<Awaited<ReturnType<typeof record>> | undefined>(undefined);
+  const file = useRef<HTMLInputElement>(null),
+    alive = useRef(true),
+    meter = useRef<HTMLMeterElement>(null);
+  const [waiting, wait] = useState(false),
+    [error, warn] = useState(""),
+    [second, clock] = useState(0),
+    [del, confirm] = useState(false);
+  function finish(save: boolean) {
+    const session = stop.current;
+    if (!session) return;
+    stop.current = undefined;
+    const { audio, peak } = session();
+    setRec(false);
+    if (save) {
+      if (peak < 0.004 || audio.length < 7800) {
+        warn("没有听清，原来的声音已保留。");
+        return;
+      }
+      void p.changeSound("retake", wav(audio));
+    }
+  }
+  async function begin() {
+    p.pause();
+    silence();
+    wait(true);
+    warn("");
+    confirm(false);
+    try {
+      const session = await record((value) => {
+        if (meter.current) meter.current.value = value;
+      });
+      if (!alive.current || document.hidden) {
+        session();
+        return;
+      }
+      stop.current = session;
+      clock(0);
+      setRec(true);
+    } catch {
+      warn("无法使用麦克风，请检查权限或导入音频。");
+    } finally {
+      if (alive.current) wait(false);
+    }
+  }
+  useEffect(() => {
+    alive.current = true;
+    const hide = () => {
+      if (document.hidden) finish(false);
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      alive.current = false;
+      document.removeEventListener("visibilitychange", hide);
+      stop.current?.();
+      stop.current = undefined;
+    };
+  }, []);
+  useEffect(() => {
+    if (!rec) return;
+    const timer = window.setInterval(() => clock((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [rec]);
+  useEffect(() => {
+    if (second >= 120 && rec) finish(true);
+  }, [second, rec]);
+  const locked = blocked || waiting || rec;
+  return (
+    <div className="sound-choice">
+      <label>
+        声音
+        <select
+          aria-label="回放声音"
+          disabled={locked}
+          value={p.mode}
+          onChange={(e) => {
+            confirm(false);
+            void p.changeSound(e.currentTarget.value as VoiceMode);
+          }}
+        >
+          {p.mic && <option value="original">我的原声</option>}
+          {p.dub && <option value="retake">补录原声</option>}
+          <option value="computer">本机配音</option>
+          <option value="silent">仅音效</option>
+        </select>
+      </label>
+      {rec ? (
+        <div className="dubbing">
+          <meter min="0" max="1" ref={meter} />
+          <span>{second}s</span>
+          <button onClick={() => finish(true)}>
+            <Square size={12} />
+            保存
+          </button>
+          <button aria-label="放弃补录" onClick={() => finish(false)}>
+            <X size={14} />
+          </button>
+        </div>
+      ) : (
+        <div className="dub-tools">
+          <button onClick={begin} disabled={locked}>
+            <Mic size={14} />
+            {waiting ? "等候麦克风" : p.dub ? "重新补录" : "补录这句"}
+          </button>
+          <button onClick={() => file.current?.click()} disabled={locked}>
+            <Upload size={14} />
+            导入
+          </button>
+          <input
+            hidden
+            type="file"
+            accept="audio/*,.wav,.m4a,.mp3,.aac,.webm"
+            ref={file}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) {
+                warn("");
+                void p.changeSound("retake", f);
+              }
+            }}
+          />
+          {p.dub && (
+            <button
+              aria-label={del ? "确认删除补录" : "删除补录"}
+              disabled={locked}
+              onClick={() => {
+                if (!del) {
+                  confirm(true);
+                  return;
+                }
+                confirm(false);
+                void p.changeSound(p.mic ? "original" : "computer", undefined, true);
+              }}
+            >
+              <Trash2 size={13} />
+              {del && "确认"}
+            </button>
+          )}
+        </div>
+      )}
+      {rec && <p className="read-quote">{p.text}</p>}
+      {error && <p className="film-note">{error}</p>}
+    </div>
+  );
+}

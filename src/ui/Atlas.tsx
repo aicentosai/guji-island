@@ -1,0 +1,477 @@
+import {
+  ArrowLeft,
+  ArrowRight,
+  AudioLines,
+  Cat,
+  ChevronRight,
+  CirclePlus,
+  Cloud,
+  Component,
+  Diamond,
+  Eye,
+  EyeOff,
+  Feather,
+  Flower2,
+  Focus,
+  House,
+  LandPlot,
+  Leaf,
+  Minus,
+  MousePointer2,
+  Move,
+  LockKeyhole,
+  LockKeyholeOpen,
+  MoveVertical,
+  Plus,
+  Rabbit,
+  Search,
+  Shapes,
+  Trash2,
+  TreeDeciduous,
+  Waves,
+  Wrench,
+} from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { type Game } from "../engine/game";
+import { mood, native } from "../engine/library";
+import { lift, MAX_LIFT } from "../engine/position";
+import {
+  attr,
+  one,
+  size,
+  stamp,
+  visible,
+  movable,
+  cap,
+  type Entity,
+  type Scalar,
+} from "../engine/types";
+import { Btn } from "./controls";
+export const Chevron = () => <ChevronRight size={17} className="chevron" />;
+export const section = (s: string, rest?: ReactNode) => (
+  <div className="subhead">
+    <h3>{s}</h3>
+    {rest}
+  </div>
+);
+export const gotoInput = (g: Game, draft: string) => {
+  g.panel();
+  g.draftText(draft);
+  requestAnimationFrame(() => {
+    const node = document.querySelector("textarea");
+    if (node) {
+      node.focus();
+      node.setSelectionRange(node.value.length, node.value.length);
+    }
+  });
+};
+export function Emblem({ kind }: { kind: string }) {
+  const Logo =
+    (
+      {
+        guji: Cat,
+        grove: TreeDeciduous,
+        petals: Flower2,
+        mushroom: Leaf,
+        sprite: Feather,
+        puff: Rabbit,
+        cottage: House,
+        gem: Diamond,
+        rock: Shapes,
+        cloud: Cloud,
+        isle: LandPlot,
+        pool: Waves,
+      } as any
+    )[kind] || Component;
+  return (
+    <i className={"emblem " + kind}>
+      {kind === "guji" ? <img src="/guji.png" alt="" /> : <Logo size={21} />}
+    </i>
+  );
+}
+export function Back({ text, fire }: { text: string; fire: () => void }) {
+  return (
+    <button className="back" onClick={fire}>
+      <ArrowLeft size={15} />
+      {text}
+    </button>
+  );
+}
+const roles = {
+  companion: "伙伴",
+  walker: "居民",
+  wing: "传粉者",
+  plant: "植物",
+  shelter: "住所",
+  object: "造物",
+};
+export function Card({ g, e }: { g: Game; e: Entity }) {
+  const s = g.library[e.visual ?? e.kind];
+  return (
+    <div className="entity-line">
+      <button className="row" onClick={() => g.select(e.id, true)}>
+        <Emblem kind={e.kind} />
+        <div>
+          <b>
+            {!movable(e) && <LockKeyhole size={13} aria-label="位置已锁定" />}
+            {e.name}
+          </b>
+          <small>
+            {s.title}
+            {e.role === "object" || e.role === "shelter" ? "" : " · " + mood(e)}
+          </small>
+        </div>
+      </button>
+      <Btn
+        icon={visible(e) ? Eye : EyeOff}
+        label={(visible(e) ? "隐藏" : "显示") + e.name}
+        cls="ghost"
+        size={17}
+        fire={() =>
+          g.apply(e.name + (visible(e) ? " 暂时隐身" : " 重新出现"), [
+            { op: "change", id: e.id, data: { visible: !visible(e) } },
+          ])
+        }
+      />
+    </div>
+  );
+}
+export function Atlas({ g }: { g: Game }) {
+  const [find, query] = useState("");
+  const [all, filter] = useState("all");
+  const list = g.w.entities.filter((e) =>
+    [g.library[e.visual ?? e.kind].title, e.name, e.kind, ...g.library[e.visual ?? e.kind].tags]
+      .join(" ")
+      .toLowerCase()
+      .includes(find.toLowerCase()),
+  );
+  const items = list.filter(
+    (e) =>
+      all === "all" ||
+      (all === "living" && ["companion", "walker", "wing"].includes(e.role)) ||
+      (all === "plants" && e.role === "plant") ||
+      (all === "other" && ["object", "shelter"].includes(e.role)),
+  );
+  const ordered = items
+    .slice()
+    .sort((a, b) => +(b.id === "guji") - +(a.id === "guji") || b.born - a.born);
+  return (
+    <>
+      <button className="action wide" onClick={() => g.panel("species")}>
+        <Shapes size={19} />
+        从造物库添加 <small>{Object.keys(g.library).length - 1} 种</small>
+        <Chevron />
+      </button>
+      <label className="search">
+        <Search size={15} />
+        <input placeholder="按名称或物种查找" value={find} onChange={(e) => query(e.target.value)} />
+      </label>
+      <div className="options">
+        {[
+          ["all", "全部"],
+          ["living", "居民"],
+          ["plants", "植物"],
+          ["other", "其他"],
+        ].map(([k, t]) => (
+          <button key={k} aria-pressed={k === all} onClick={() => filter(k)}>
+            {t}
+          </button>
+        ))}
+      </div>
+      <div className="list">
+        {ordered.map((e) => (
+          <Card key={e.id} g={g} e={e} />
+        ))}
+      </div>
+      {!ordered.length && <p className="quiet">还没找到。你可以用英语创造它。</p>}
+    </>
+  );
+}
+export function Species({ g }: { g: Game }) {
+  const novel = Object.values(g.library).filter((s) => !native[s.kind]);
+  return (
+    <>
+      <Back text="岛上万物" fire={() => g.panel("objects")} />
+      <p>点击加号直接放进当前世界。新的独立造型通过沙箱检查后，会留在这个浏览器的造物库中。</p>
+      {section("我的创造", <small>{novel.length} 种</small>)}
+      {!novel.length && <p className="quiet">试试描述一个从未见过的东西。</p>}
+      {[...novel, ...Object.values(native).filter((s) => s.kind !== "guji")].map((s, i) => (
+        <div key={s.kind}>
+          {i === novel.length && section("基础物种")}
+          <button className="row" onClick={() => g.add(s.kind)} title={s.desc || s.title}>
+            <Emblem kind={s.kind} />
+            <div>
+              <b>{s.title}</b>
+              <small>
+                {s.en} · {s.family ? "更新版" : roles[s.role]}
+              </small>
+            </div>
+            <CirclePlus size={20} />
+          </button>
+        </div>
+      ))}
+    </>
+  );
+}
+const prop: Record<string, string> = {
+  parent: "花粉来源",
+  generation: "世代",
+  vigor: "生机",
+  lastMeal: "上次进食",
+  growth: "生长",
+  energy: "精力",
+  hunger: "饥饿",
+  joy: "心情",
+  fruit: "果实",
+  seeds: "授粉次数",
+  nectar: "花蜜",
+  pollen: "花粉",
+  y: "离地",
+  speed: "速度",
+  size: "大小",
+  glow: "光亮",
+  friend: "最近探访",
+  lastFlower: "上一株植物",
+  ripe: "成熟进度",
+  action: "动作",
+  visible: "可见",
+  still: "停驻",
+  tint: "染色",
+  spin: "转速",
+  bounce: "起伏",
+  color: "颜色",
+};
+function display(key: string, v: Scalar) {
+  if (typeof v === "boolean") return v ? "是" : "否";
+  if (typeof v === "string") return v;
+  return ["growth", "nectar"].includes(key)
+    ? Math.round(v * 100) + "%"
+    : (["energy", "hunger", "joy", "vigor"].includes(key)
+        ? Math.round(v)
+        : Math.round(v * 1000) / 1000
+      ).toString();
+}
+export function Detail({ g }: { g: Game }) {
+  const e = one(g.w, g.selected);
+  const [remove, setRemove] = useState(false);
+  if (!e) return <Back text="返回万物" fire={() => g.panel("objects")} />;
+  const s = g.library[e.visual ?? e.kind],
+    phases = g.w.laws.filter((l) => l.affected.includes(e.id));
+  const events = g.w.history
+    .filter((i) => i.actors.includes(e.id))
+    .slice(-5)
+    .reverse();
+  const d = { ...e.data, ...e.fx };
+  const free = movable(e),
+    height = lift(g.w, e);
+  const raise = (h: number) =>
+    g.place({ op: "place", id: e.id, height: cap(Math.round(h * 100) / 100, 0, MAX_LIFT) });
+  const apply = (k: string, v: Scalar) =>
+    g.apply(
+      e.name +
+        " · " +
+        (prop[k] || k) +
+        " " +
+        (k === "size" ? Math.round(Number(v) * 100) + "%" : display(k, v)),
+      [{ op: "change", id: e.id, data: { [k]: v } }],
+    );
+
+  return (
+    <>
+      <Back text="岛上万物" fire={() => g.panel("objects")} />
+      <div className="profile">
+        <Emblem kind={e.kind} />
+        <div>
+          <h3>{e.name}</h3>
+          <small>
+            {s.title} · {roles[e.role]}
+          </small>
+        </div>
+        <Btn icon={Focus} label={"定位 " + e.name} cls="ghost" fire={() => g.stage?.focus(e.id)} />
+      </div>
+      <div className="pills">
+        <span>{mood(e)}</span>
+        {e.focus && <span>目标 · {one(g.w, e.focus)?.name}</span>}
+        {!visible(e) && <span>已隐身</span>}
+        {e.origin && <span>来自 {one(g.w, e.origin)?.name || e.origin}</span>}
+      </div>
+      <div className="options">
+        <button
+          disabled={!free}
+          onClick={() => {
+            g.panel();
+            g.selected = e.id;
+            g.moving = true;
+            g.notify();
+          }}
+        >
+          <Move size={15} />
+          点选放置
+        </button>
+        <button onClick={() => g.touch(e.id)}>
+          <MousePointer2 size={15} />
+          轻触
+        </button>
+        <button onClick={() => apply("visible", !visible(e))}>
+          {visible(e) ? <EyeOff size={15} /> : <Eye size={15} />}
+          {visible(e) ? "隐藏" : "显示"}
+        </button>
+      </div>
+      <div className="position-settings">
+        <div className="split">
+          <b>{free ? "可移动" : "位置已锁定"}</b>
+          <button
+            className={"lock-toggle " + (free ? "" : "on")}
+            aria-label={free ? "锁定位置" : "解锁位置"}
+            aria-pressed={!free}
+            onClick={() =>
+              g.apply(e.name + (free ? " · 锁定位置" : " · 解锁位置"), [
+                { op: "mobility", id: e.id, movable: !free },
+              ])
+            }
+          >
+            {free ? <LockKeyholeOpen size={15} /> : <LockKeyhole size={15} />}
+            {free ? "锁定" : "解锁"}
+          </button>
+        </div>
+        {free ? (
+          <>
+            <div className="property lift-controls">
+              <b>
+                <MoveVertical size={15} />
+                离地高度
+              </b>
+              <div className="line-controls">
+                <Btn
+                  icon={Minus}
+                  label="降低高度"
+                  size={15}
+                  off={height <= 0}
+                  fire={() => raise(height - 0.25)}
+                />
+                <button
+                  className="reset-lift"
+                  title="回到地面"
+                  aria-label="回到地面"
+                  onClick={() => raise(0)}
+                  disabled={height === 0}
+                >
+                  {height.toFixed(2)}
+                </button>
+                <Btn
+                  icon={Plus}
+                  label="升高高度"
+                  size={15}
+                  off={height >= MAX_LIFT}
+                  fire={() => raise(height + 0.25)}
+                />
+              </div>
+            </div>
+            <p>拖动物体或名字平移，拖 ↕ 升降。</p>
+          </>
+        ) : (
+          <p>已固定在原地，法则也不能移动它。</p>
+        )}
+      </div>
+      <div className="property">
+        <b>大小</b>
+        <div className="line-controls">
+          <Btn
+            icon={Minus}
+            label="变小"
+            size={15}
+            fire={() => apply("size", Math.max(0.12, size(e) / 1.18))}
+          />
+          <span>{Math.round(100 * size(e))}%</span>
+          <Btn icon={Plus} label="变大" size={15} fire={() => apply("size", size(e) * 1.18)} />
+        </div>
+      </div>
+      <div className="property">
+        <b>色彩</b>
+        <div className="colors">
+          {["#ff7757", "#f7c640", "#8ed760", "#72cdc9", "#60a0ff", "#cb98ed", "#fff4da"].map((h) => (
+            <button
+              key={h}
+              style={{ background: h }}
+              title={h}
+              aria-label={"改色 " + h}
+              aria-pressed={attr(e, "color") === h || attr(e, "tint") === h}
+              onClick={() =>
+                apply(
+                  e.data.color != null || ["guji", "gem", "rock"].includes(e.kind) ? "color" : "tint",
+                  h,
+                )
+              }
+            />
+          ))}
+        </div>
+      </div>
+      <button className="action wide" onClick={() => gotoInput(g, "")}>
+        <AudioLines size={17} />
+        选中它，继续用英语描述
+        <ArrowRight size={16} />
+      </button>
+      {s.source && (
+        <button className="link repair-detail" onClick={() => g.repair.target("art", e.id)}>
+          <Wrench size={14} />
+          造型或动画效果不对？
+        </button>
+      )}
+      {section("此刻的状态", <small>{clockLabel(e)}</small>)}
+      <dl className="values">
+        {Object.entries(d)
+          .filter(([k]) => !["color", "size", "yaw", "visible", "y", "altitude", "movable"].includes(k))
+          .map(([k, v]) => (
+            <div key={k}>
+              <dt>{prop[k] || k}</dt>
+              <dd className={e.fx[k] !== undefined ? "active-text" : ""}>
+                {k === "lastFlower" ? one(g.w, String(v))?.name || v : display(k, v)}
+              </dd>
+            </div>
+          ))}
+        <div>
+          <dt>坐标</dt>
+          <dd>
+            {e.x.toFixed(1)}, {e.z.toFixed(1)}
+          </dd>
+        </div>
+      </dl>
+      {phases.length > 0 && (
+        <>
+          {section("影响过它的法则")}
+          {phases.map((l) => (
+            <button className="row" key={l.id} onClick={() => g.panel("laws")}>
+              <b>{l.title}</b>
+              <Chevron />
+            </button>
+          ))}
+        </>
+      )}
+      {events.length > 0 && section("发生过的事")}
+      {events.map((item) => (
+        <button className="row" key={item.no} onClick={() => g.seen(item.no)}>
+          <div>
+            <b>{item.title}</b>
+            <small>{stamp(item.time)}</small>
+          </div>
+          <Chevron />
+        </button>
+      ))}
+      {e.id !== "guji" && (
+        <button
+          className="danger"
+          onClick={() => {
+            if (remove) {
+              g.apply("移除 " + e.name, [{ op: "remove", id: e.id }]);
+              g.panel("objects");
+            } else setRemove(true);
+          }}
+        >
+          <Trash2 size={14} />
+          {remove ? "再按一次确认移除" : "移出这个世界"}
+        </button>
+      )}
+    </>
+  );
+}
+const clockLabel = (e: Entity) => stamp(e.born) + " 出现";

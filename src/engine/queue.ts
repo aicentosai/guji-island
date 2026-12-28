@@ -1,0 +1,318 @@
+import { dropDrafts, preloadArt } from "../art/figures";
+import { prepare } from "./revisions";
+import { PositionLocked } from "./position";
+import { hasChinese } from "./english";
+import { shortForm } from "../bridge/english";
+import { quick } from "../bridge/fast";
+import { hear, requestRaw, parse } from "../bridge/protocol";
+import { edit, inspectWork } from "./changes";
+import { reuse } from "./recipes";
+import { compileLaws } from "../bridge/runner";
+import { type Entity, type Work, type World, one } from "./types";
+
+import type { Game } from "./game";
+export type Task = {
+  text: string;
+  audio?: string;
+  keepClip?: boolean;
+  selected?: string;
+  direct?: boolean;
+  heard?: string;
+  length: number;
+  label: string;
+  start: number;
+  abort: AbortController;
+  work?: Work;
+};
+export class CreationQueue {
+  constructor(private game: Game) {}
+  private shortcuts(text: string, selected?: string, spoken?: string, keepClip = true): boolean {
+    const result = quick(this.game.w, this.game.library, text, selected);
+    if (!result) return false;
+    if (typeof result === "string") {
+      switch (result) {
+        case "pause":
+          this.game.pause();
+          break;
+        case "play":
+          this.game.play();
+          break;
+        case "faster":
+          this.game.play(this.game.playing === 1 ? 5 : 20);
+          break;
+        case "slower":
+          this.game.play(this.game.playing === 20 ? 5 : 1);
+          break;
+        case "undo":
+          this.game.undo();
+          break;
+        case "tomorrow":
+          this.game.tomorrow();
+          break;
+      }
+      return true;
+    }
+    if (result.ops.some((op) => op.op === "create" && this.game.library[op.kind!]?.source)) return false;
+    result.coach = shortForm(result, this.game.w, this.game.library, text);
+    result.via = "本机即时";
+    result.origin = spoken ? "voice" : "typed";
+    this.game.commit(result, text, this.game.library, true, keepClip ? spoken : undefined);
+    return true;
+  }
+  enqueue = (text: string, audio?: string, direct = false, work?: Work) => {
+    if (this.game.repair.running) return this.game.toast("请先结束修复。");
+    text = text.trim();
+    if (!text && !audio) return;
+    if (!work && !audio && hasChinese(text)) {
+      this.game.translate(text);
+      return;
+    }
+    if (text.length > 12000) {
+      this.game.warn("一次最多 12,000 个字符，这段话已保留。");
+      return;
+    }
+    if (this.game.queue.length >= 6) {
+      this.game.warn("还有 6 项创作在等候。请等一项完成再发。");
+      return;
+    }
+    if (this.game.switching) {
+      this.game.toast("正在切换世界。");
+      return;
+    }
+    this.game.error = "";
+    this.game.failed = undefined;
+    if (!work) this.game.retain("");
+    const job: Task = {
+      text,
+      audio,
+      keepClip: this.game.keepVoice,
+      direct,
+      work,
+      selected: this.game.selected,
+      start: 0,
+      length: 0,
+      label: "排队中",
+      abort: new AbortController(),
+    };
+    try {
+      if (!direct && !work && !audio && this.shortcuts(text, this.game.selected)) {
+        this.game.draftText("");
+        return;
+      }
+      this.game.queue.push(job);
+      this.game.draftText("");
+      if (audio && !direct && this.game.active) {
+        // Let short spoken cues overtake slow creative work without submitting new generations.
+        void hear(audio, job.abort.signal).then((heard) => {
+          if (!heard || job.abort.signal.aborted || !this.game.queue.includes(job)) return;
+          try {
+            if (this.shortcuts(heard, job.selected, audio, job.keepClip))
+              this.game.queue = this.game.queue.filter((q) => q !== job);
+            else job.heard = heard;
+            this.game.notify();
+          } catch (err) {
+            this.game.warn(String(err));
+          }
+        });
+      }
+      void this.drain();
+    } catch (e) {
+      this.game.warn(String(e));
+    }
+  };
+  retry = (editOnly = false) => {
+    const j = this.game.failed;
+    if (!j) return;
+    this.game.dismiss();
+    this.game.retain("");
+    if (editOnly) {
+      this.game.draftText(j.text || j.heard || "");
+      return;
+    }
+    this.enqueue(j.text, j.audio, true, j.work);
+  };
+  private async drain() {
+    if (this.game.active || !this.game.queue.length) return;
+    const j = (this.game.active = this.game.queue.shift()!);
+    j.start = performance.now();
+    const signal = j.abort.signal;
+    const status = (label: string) => {
+      j.label = label;
+      this.game.notify();
+    };
+    let controller: AbortController | undefined;
+    let raw = "";
+    let source: World | undefined;
+    try {
+      if (j.audio && !j.direct) {
+        status("正在听你说");
+        j.heard = j.heard || (await hear(j.audio, signal));
+        signal.throwIfAborted();
+        if (j.heard && this.shortcuts(j.heard, j.selected, j.audio, j.keepClip)) return;
+      }
+      status("咕叽在想");
+      let work =
+        j.work || (!j.direct && !j.audio && quick(this.game.w, this.game.library, j.text, j.selected));
+      const snapshot = structuredClone(this.game.w);
+      const modeling = !work || typeof work === "string";
+      if (!work || typeof work === "string") {
+        this.game.retain(j.text || j.heard || "");
+        source = snapshot;
+        const marks: [number, number][] = [];
+        raw = await requestRaw(
+          snapshot,
+          this.game.library,
+          j.text,
+          j.selected,
+          j.audio,
+          signal,
+          (n, h, p) => {
+            j.length = n;
+            const stamp = Math.round(performance.now() - j.start);
+            if (n && (!marks.length || stamp - marks.at(-1)![0] >= 150)) marks.push([stamp, n]);
+            if (marks.length > 144) marks.splice(1, 1);
+            if (h && h !== j.heard) {
+              j.heard = h;
+              this.game.retain(h);
+            }
+            status(p ? "正在创造 · " + p : n ? "正在描绘" : "咕叽在想");
+          },
+          this.game.recipes,
+        );
+        signal.throwIfAborted();
+        work = parse(raw);
+        work.progress = marks;
+      }
+
+      j.heard = work.heard || j.heard;
+      const title = (j.audio ? work.heard || j.heard : j.text) || "语音创作";
+      if (!j.work && hasChinese(title)) {
+        this.game.retain("");
+        this.game.translate(title);
+        return;
+      }
+      if (j.audio && !work.heard && !j.heard) throw Error("没有听清原话，世界保持不变。请再说一次。");
+      work.origin = j.work ? "control" : j.audio ? "voice" : "typed";
+      if (!work.coach && !modeling && !j.work)
+        work.coach = shortForm(work, this.game.w, this.game.library, title);
+      prepare(snapshot, this.game.library, work, j.selected, title);
+      reuse(this.game.w, work, this.game.recipes);
+      signal.throwIfAborted();
+      const lib = inspectWork(work, this.game.library);
+      status("检查新世界");
+      const preview = structuredClone(this.game.w);
+      const ids = edit(preview, lib, work, title);
+      const types = work.laws.map((l) => l.id);
+      const same = (a?: Entity, b?: Entity) =>
+        a?.kind === b?.kind && a?.visual === b?.visual && a?.name === b?.name;
+      const validate = () => {
+        for (const op of work.ops) {
+          const before = one(snapshot, op.id),
+            after = one(this.game.w, op.id);
+          if (!before) continue;
+          if (
+            !same(before, after) ||
+            (this.game.w.history.some(
+              (t) => t.no > snapshot.serial && t.source === "player" && t.actors.includes(before.id),
+            ) &&
+              (op.op === "remove" || op.x != null || op.z != null || op.op === "move")) ||
+            Object.keys(op.data || {}).some(
+              (k) => after?.data[k] !== before.data[k] && k !== "energy" && k !== "hunger",
+            )
+          )
+            throw Error("目标刚刚改变了，已保留最新状态。请按新状态再试。");
+        }
+        if (
+          work.ops.some(
+            (op) =>
+              op.op === "env" &&
+              !!op.data &&
+              Object.keys(op.data).some(
+                (k) =>
+                  k !== "hour" &&
+                  k !== "duration" &&
+                  snapshot.env[k as keyof typeof snapshot.env] !==
+                    this.game.w.env[k as keyof typeof snapshot.env],
+              ),
+          ) &&
+          this.game.w.history.some(
+            (t) => t.no > snapshot.serial && t.source === "player" && t.no === this.game.w.envCause,
+          )
+        )
+          throw Error("天气刚刚改过了，已保留最新设置。");
+        if (
+          types.some(
+            (id) =>
+              snapshot.laws.find((l) => l.id === id)?.code !==
+              this.game.w.laws.find((l) => l.id === id)?.code,
+          )
+        )
+          throw Error("同一条法则刚被改过。请再说一次。");
+      };
+      validate();
+      controller = new AbortController();
+      const artSignal = AbortSignal.any([signal, controller.signal]);
+      await Promise.all([
+        preloadArt(
+          lib,
+          preview,
+          ids.filter(
+            (id) => !one(this.game.w, id) || one(preview, id)?.visual !== one(this.game.w, id)?.visual,
+          ),
+          artSignal,
+        ),
+        compileLaws(
+          preview,
+          preview.laws.filter((l) => types.includes(l.id)),
+          artSignal,
+        ),
+      ]);
+      signal.throwIfAborted();
+      validate();
+      if (modeling && !work.ops.length && !work.laws.length && !work.species.length)
+        work.replyOnly = { selected: j.selected };
+      work.via = modeling ? "AI 创作" : "本机复用";
+      work.seconds = (performance.now() - j.start) / 1000;
+      this.game.commit(work, title, lib, true, j.keepClip ? j.audio : undefined);
+      if (modeling) {
+        this.game.retain("");
+        this.game.repair.resolveMatching(title, j.selected);
+      }
+      if (work.species.length)
+        this.game.toast("已加入造物库 · " + work.species.map((s) => s.title).join("、"));
+    } catch (e) {
+      controller?.abort();
+      dropDrafts();
+      if (!signal.aborted) {
+        if (e instanceof PositionLocked) {
+          this.game.failed = undefined;
+          this.game.draftText(j.text || j.heard || "");
+          this.game.warn(e.message);
+          return;
+        }
+        this.game.failed = j;
+        this.game.retain(j.text || j.heard || "");
+        const reason = (e instanceof Error ? e.message : String(e)).slice(0, 225);
+        const words = (j.audio ? j.heard : j.text)?.trim();
+        if (raw && words && !hasChinese(words))
+          this.game.repair.keep(raw, words, reason, j.selected, j.audio, source, j.keepClip);
+        else this.game.warn(reason);
+      }
+    } finally {
+      if (this.game.active === j) this.game.active = undefined;
+      this.game.notify();
+      if (this.game.queue.length) setTimeout(() => void this.drain(), signal.aborted ? 850 : 80);
+    }
+  }
+  cancel = (j: Task) => {
+    if (this.game.active === j) this.game.retain("");
+    j.abort.abort();
+    this.game.queue = this.game.queue.filter((i) => i !== j);
+    this.game.toast("已取消这次创作。");
+  };
+  abortAll = () => {
+    this.game.active?.abort.abort();
+    this.game.queue.forEach((j) => j.abort.abort());
+    this.game.queue = [];
+  };
+}
