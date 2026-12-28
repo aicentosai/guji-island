@@ -107,7 +107,7 @@ export interface World {
   archive: {
     take?: string;
     recording?: string;
-    replyOnly?: { selected?: string };
+    replyOnly?: { selected?: string; original?: string };
     coach?: Coaching;
     origin?: "voice" | "typed" | "control";
     time: number;
@@ -178,10 +178,16 @@ export interface Recipe {
 export type Chunk = { text: string; meaning: string };
 export type Coaching = { natural: string; chunks: Chunk[] };
 export type Revision = Partial<Species> & { id: string; source: string };
+export type ReplyTo = {
+  original: string;
+  request: string;
+  answer: string;
+  selected?: string;
+};
 export type Work = {
   progress?: [number, number][];
   keepPaused?: string;
-  replyOnly?: { selected?: string };
+  replyOnly?: { selected?: string; original?: string };
   revisions?: Revision[];
   origin?: "typed" | "voice" | "control";
   coach?: Coaching;

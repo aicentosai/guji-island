@@ -33,7 +33,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { type Game } from "../engine/game";
-import { mood, native } from "../engine/library";
+import { capacity, mood, native } from "../engine/library";
 import { lift, MAX_LIFT } from "../engine/position";
 import {
   attr,
@@ -45,6 +45,7 @@ import {
   cap,
   type Entity,
   type Scalar,
+  type World,
 } from "../engine/types";
 import { Btn } from "./controls";
 export const Chevron = () => <ChevronRight size={17} className="chevron" />;
@@ -54,11 +55,20 @@ export const section = (s: string, rest?: ReactNode) => (
     {rest}
   </div>
 );
-export const gotoInput = (g: Game, draft: string) => {
+export const gotoInput = (g: Game, draft: string, item?: World["archive"][number]) => {
+  if (item && g.replyTo) {
+    g.cancelReply();
+    draft = g.draft;
+  }
+  g.replyTo = item ? g.quote(item) : undefined;
+  if (item) {
+    g.rehearsal = "";
+    g.dismiss();
+  }
   g.panel();
   g.draftText(draft);
   requestAnimationFrame(() => {
-    const node = document.querySelector("textarea");
+    const node = document.querySelector<HTMLTextAreaElement>(".compose textarea");
     if (node) {
       node.focus();
       node.setSelectionRange(node.value.length, node.value.length);
@@ -118,6 +128,7 @@ export function Card({ g, e }: { g: Game; e: Entity }) {
           </b>
           <small>
             {s.title}
+            {!native[e.visual ?? e.kind] && " · 自定义"}
             {e.role === "object" || e.role === "shelter" ? "" : " · " + mood(e)}
           </small>
         </div>
@@ -133,6 +144,19 @@ export function Card({ g, e }: { g: Game; e: Entity }) {
           ])
         }
       />
+    </div>
+  );
+}
+export function Capacity({ g }: { g: Game }) {
+  const { total, maxTotal, custom, maxCustom } = capacity(g.w);
+  return (
+    <div className="island-capacity">
+      岛上物体 {total}/{maxTotal} · 其中自定义 {custom}/{maxCustom}
+      {custom >= maxCustom ? (
+        <div>自定义名额已满。移除一件自定义造物才能再添一件，隐藏仍占名额。</div>
+      ) : total >= maxTotal ? (
+        <div>物体总数已满。移除一个才能再添一个，隐藏仍占名额。</div>
+      ) : null}
     </div>
   );
 }
@@ -162,6 +186,7 @@ export function Atlas({ g }: { g: Game }) {
         从造物库添加 <small>{Object.keys(g.library).length - 1} 种</small>
         <Chevron />
       </button>
+      <Capacity g={g} />
       <label className="search">
         <Search size={15} />
         <input placeholder="按名称或物种查找" value={find} onChange={(e) => query(e.target.value)} />

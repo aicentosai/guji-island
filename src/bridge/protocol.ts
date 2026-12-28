@@ -1,6 +1,6 @@
 import { coaching } from "../engine/english";
 import { clean } from "../engine/changes";
-import { native } from "../engine/library";
+import { capacity, native } from "../engine/library";
 import { describe } from "../engine/rules";
 import {
   type Change,
@@ -9,6 +9,7 @@ import {
   isNight,
   type Library,
   type Recipe,
+  type ReplyTo,
   sky,
   type Work,
   type World,
@@ -189,6 +190,7 @@ export function context(
   }
   return {
     editableModels,
+    capacity: capacity(w),
     name: w.name,
     mode: w.mode,
     day: dayNo(w.minute),
@@ -245,8 +247,10 @@ export async function requestRaw(
   progress: (n: number, h: string, preview: string) => void,
   recipes: Recipe[] = [],
   repair?: Record<string, unknown>,
+  replyTo?: ReplyTo,
 ) {
-  const scene = context(w, lib, selected, repair ? String(repair.original) : text, recipes);
+  const query = replyTo ? [replyTo.original, replyTo.answer, text].join(" ") : text;
+  const scene = context(w, lib, selected, repair ? String(repair.original) : query, recipes);
   if (repair) {
     scene.conversation = [];
     scene.recent = [];
@@ -261,7 +265,7 @@ export async function requestRaw(
     signal,
     body: JSON.stringify({
       text,
-      world: { ...scene, repair },
+      world: { ...scene, repair, replyTo },
       audio,
     }),
   });

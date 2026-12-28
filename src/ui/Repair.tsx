@@ -220,6 +220,7 @@ export function Repair({ g }: { g: Game }) {
                   close();
                   g.dismiss();
                   g.panel();
+                  g.replyTo = undefined;
                   g.draftText(issue.request);
                 }}
               >

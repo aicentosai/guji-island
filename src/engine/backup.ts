@@ -3,7 +3,7 @@ import type { Take } from "../cinema/memory";
 import { coaching } from "./english";
 import { dropDrafts, preloadArt } from "../art/figures";
 import { clean, coord, data, inspectWork, key, validateSpecies } from "./changes";
-import { native } from "./library";
+import { native, customObjects, MAX_CUSTOM } from "./library";
 import { compileLaws } from "../bridge/runner";
 import { type Library, type Species, type World, MAX_OBJECTS } from "./types";
 const check = (v: unknown) => {
@@ -57,7 +57,7 @@ function validateWorld(world: World, lib: Library) {
       check(Number.isFinite(e.data.hunger) && Number.isFinite(e.data.energy));
     if (e.role === "plant") check(Number.isFinite(e.data.growth) && Number.isFinite(e.data.nectar));
   }
-  check(ids.has("guji") && world.entities.filter((e) => !native[e.visual ?? e.kind]).length <= 12);
+  check(ids.has("guji") && customObjects(world).length <= MAX_CUSTOM);
   const safe = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0 && Number(v) < 1e12;
   check([world.minute, world.seed, world.rng, world.seq, world.serial, world.intro].every(safe));
   check(typeof world.name === "string" && world.name.length <= 42);
@@ -80,7 +80,10 @@ function validateWorld(world: World, lib: Library) {
     delete item.recording;
     item.coach = coaching(item.coach);
     if (item.replyOnly)
-      item.replyOnly = { selected: key(item.replyOnly.selected) ? item.replyOnly.selected : undefined };
+      item.replyOnly = {
+        selected: key(item.replyOnly.selected) ? item.replyOnly.selected : undefined,
+        original: clean(item.replyOnly.original, 12000) || undefined,
+      };
   }
   check(
     Array.isArray(world.history) &&

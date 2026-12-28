@@ -2,7 +2,7 @@ import { applyOp, clean, climate, coord, data, key } from "./changes";
 import { positionFields } from "./position";
 import { movable } from "./types";
 import { ecology, stride } from "./ecology";
-import { native } from "./library";
+import { native, customObjects, MAX_CUSTOM } from "./library";
 import {
   attr,
   cap,
@@ -104,7 +104,6 @@ function safeEffects(items: Effect[], w: World, lib: Library): Effect[] {
   }
   return out;
 }
-const maxCustom = (w: World) => w.entities.filter((e) => !native[e.visual ?? e.kind]).length >= 12;
 export function lawError(e: unknown) {
   const raw = String(e).replace(/^(?:(?:Error|SyntaxError|ReferenceError|TypeError):\s*)+/, "");
   if (/redefinition|already been declared|duplicate parameter/i.test(raw))
@@ -185,7 +184,11 @@ export function applyReports(
           ...Object.keys(d).sort(),
         ].join("|");
         if (p.op === "spawn") {
-          if (w.entities.length >= MAX_OBJECTS || (!native[p.kind!] && maxCustom(w))) continue;
+          if (
+            w.entities.length >= MAX_OBJECTS ||
+            (!native[p.kind!] && customObjects(w).length >= MAX_CUSTOM)
+          )
+            continue;
           const ids = applyOp(w, lib, {
             op: "create",
             x: p.x,

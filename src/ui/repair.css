@@ -131,10 +131,6 @@ dialog.repair[open] {
   border-radius: 16px;
   padding: 0 12px;
 }
-.repair-detail {
-  margin: 12px auto 0;
-  display: flex;
-}
 .unfinished p {
   overflow-wrap: anywhere;
   max-height: 84px;

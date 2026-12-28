@@ -68,8 +68,54 @@
   border-left: 3px solid #82c8b5;
   padding-left: 8px;
 }
-.brief-turn > .link {
-  margin-left: 4px;
+.turn-actions,
+.reply-suggestions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 7px;
+}
+.turn-actions {
+  justify-content: space-between;
+  padding: 0 4px 5px;
+}
+.shelf .reply-button,
+.reply-suggestions button {
+  background: #e1f2e6;
+  color: var(--teal);
+  border-radius: 12px;
+  padding: 7px 11px;
+  font-size: 13px;
+  font-weight: 650;
+}
+html[data-layout] .rehearsal.reply-context > div {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(180px, 40dvh);
+}
+@container game (max-width: 650px) {
+  html[data-layout="portrait"] .playfield:has(.reply-context) :is(.chat-log, .views) {
+    display: none;
+  }
+}
+.reply-context strong {
+  display: block;
+  overflow: auto;
+}
+.reply-suggestions button {
+  background: #fff;
+  border: 1px solid #dce7dc;
+}
+.island-capacity {
+  margin: 9px 0;
+  font-size: 13px;
+  color: var(--dim);
+  line-height: 1.5;
+}
+.island-capacity div {
+  margin-top: 4px;
+  color: #935e22;
 }
 .shelf .collapse-turn {
   margin-right: auto;

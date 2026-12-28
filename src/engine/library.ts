@@ -11,6 +11,7 @@ import {
   rand,
   size,
   unique,
+  visual,
 } from "./types";
 function spec(
   kind: string,
@@ -142,9 +143,21 @@ export const numberName = (w: World, s: Species) => {
   while (w.entities.some((e) => e.name === name)) name = s.en + " " + ++index;
   return name;
 };
+export const MAX_CUSTOM = 12;
+export const customObjects = (w: World) => w.entities.filter((e) => !native[visual(e)]);
+export function capacity(w: World) {
+  const custom = customObjects(w);
+  return {
+    total: w.entities.length,
+    maxTotal: MAX_OBJECTS,
+    custom: custom.length,
+    maxCustom: MAX_CUSTOM,
+    customIds: custom.map((e) => e.id),
+  };
+}
 export function make(w: World, s: Species, x: number, z: number, p: Partial<Entity> = {}): Entity {
   if (w.entities.length >= MAX_OBJECTS)
-    throw Error("这个世界已达到 " + MAX_OBJECTS + " 个实体，请先移走一些。");
+    throw Error("这个世界已达到 " + MAX_OBJECTS + " 个物体，请先在「万物」里移除一个。隐藏仍占名额。");
   const role = p.role || s.role;
   const e: Entity = {
     id: p.id || unique(w, "e"),

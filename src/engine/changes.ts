@@ -1,7 +1,7 @@
 import { checkChange, setMobility, clearPath, place, PositionLocked } from "./position";
 import { movable } from "./types";
 import { operation } from "./records";
-import { make, native, spot } from "./library";
+import { make, customObjects, MAX_CUSTOM, spot } from "./library";
 import {
   cap,
   type Change,
@@ -14,7 +14,6 @@ import {
   type Species,
   trace,
   unique,
-  visual,
   size,
   type Work,
   type World,
@@ -347,8 +346,10 @@ export function edit(w: World, lib: Library, work: Work, request: string) {
     throw Error("请在造物详情里调整位置锁。");
   const moved = carryOccupants(w, work.ops);
   const ids = [...new Set([...work.ops.flatMap((op) => applyOp(w, lib, op)), ...moved])];
-  if (w.entities.filter((e) => !native[visual(e)]).length > 12)
-    throw Error("当前世界同时最多显示 12 件现场编程的作品。");
+  if (customObjects(w).length > MAX_CUSTOM)
+    throw Error(
+      "自定义造物最多 " + MAX_CUSTOM + " 件，请在「万物」里移除旧的自定义造物。隐藏仍占名额。",
+    );
   for (const item of work.laws) {
     if (Object.hasOwn(w.traits, item.id)) throw Error("基础生态法则请用开关调整。");
     const prev = w.laws.findIndex((l) => l.id === item.id);

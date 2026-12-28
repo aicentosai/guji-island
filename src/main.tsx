@@ -1,8 +1,8 @@
 import "./ui/theme.css";
 import { ChevronRight, Pause, Scan, Sunrise } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { Game, type Tab } from "./engine/game";
+import { Game, type Tab, type Task } from "./engine/game";
 import { lock } from "./engine/storage";
 import { clock, isNight } from "./engine/types";
 import { installLayoutMode } from "./layout-mode";
@@ -55,11 +55,54 @@ function Panel({ tab }: { tab: Tab }) {
     </aside>
   );
 }
+function ConfirmRemoval({ job }: { job: Task }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const removal = job.removal!;
+  const cancel = () => g.cancel(job);
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      className="repair"
+      ref={dialog}
+      aria-labelledby="removal-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        cancel();
+      }}
+      onClick={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const b = e.currentTarget.getBoundingClientRect();
+        if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom)
+          cancel();
+      }}
+    >
+      <div className="repair-heading">
+        <h2 id="removal-title">确认移除这些内容？</h2>
+      </div>
+      <div className="repair-content">
+        <b>{removal.names.join("、")}</b>
+        <p>移除和本次创作会一起生效。如果创作失败，原来的内容会保留。</p>
+      </div>
+      <div className="repair-actions">
+        <button className="action pale" onClick={cancel}>
+          保留并取消
+        </button>
+        <button className="action" onClick={removal.proceed}>
+          移除并继续
+        </button>
+      </div>
+    </dialog>
+  );
+}
 function App() {
   useSyncExternalStore(g.subscribe, g.value);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (g.repair.issue || g.reel) return;
+      if (g.repair.issue || g.reel || g.active?.removal) return;
       if (g.dragging) {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -71,6 +114,7 @@ function App() {
         if (g.hidden) g.hidden = false;
         if (g.error) g.dismiss();
         else if (g.tab || g.moving) g.panel();
+        else if (g.replyTo) g.cancelReply();
         else g.select();
         g.notify();
       }
@@ -154,6 +198,7 @@ function App() {
         )}
       </div>
       {g.repair.issue && <Repair g={g} />}
+      {g.active?.removal && <ConfirmRemoval job={g.active} />}
       {g.reel && (
         <Suspense fallback={<div className="toast">正在打开回放…</div>}>
           <Film g={g} line={g.reel} />

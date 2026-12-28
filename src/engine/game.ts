@@ -20,6 +20,7 @@ import {
   type Library,
   type Meta,
   type Recipe,
+  type ReplyTo,
   type Snapshot,
   type Work,
   type World,
@@ -47,6 +48,8 @@ export type Tab =
 function seed() {
   return crypto.getRandomValues(new Uint32Array(1))[0] % 9999999;
 }
+export const acceptRemoval = "Yes, please remove it and finish my original request in the same step.";
+export const keepObject = "No, please keep it. Is there another way?";
 export class Game {
   book: Book = { id: "loading", world: start("晴芽岛", "island", 1) };
   get w() {
@@ -136,6 +139,7 @@ export class Game {
   history: Snapshot[] = [];
   future: Snapshot[] = [];
   draft = "";
+  replyTo?: ReplyTo;
   recording = false;
   translation = "";
   saved = readSaved();
@@ -356,6 +360,14 @@ export class Game {
         const last = sessionStorage.getItem("guji-retry-" + book.id);
         if (last) {
           this.draft = last;
+          const quoted = sessionStorage.getItem("guji-quote-" + book.id);
+          if (quoted) {
+            const { request, answer } = JSON.parse(quoted);
+            const item = this.w.archive.findLast(
+              (a) => a.replyOnly && a.request === request && a.answer === answer,
+            );
+            if (item) this.replyTo = this.quote(item);
+          }
           this.toast("已找回上次未完成的原话。");
         }
       } catch {}
@@ -671,9 +683,27 @@ export class Game {
     this.event = no;
     this.panel("trace");
   };
-  retain = (text: string) => {
+  cancelReply = () => {
+    if (!this.replyTo || this.recording) return;
+    this.replyTo = undefined;
+    if (this.draft === acceptRemoval || this.draft === keepObject) this.draft = "";
+    if (!this.active) this.retain("");
+    this.notify();
+  };
+  quote(item: World["archive"][number]): ReplyTo {
+    return {
+      original: item.replyOnly?.original || item.request,
+      request: item.request,
+      answer: item.answer,
+      selected: item.replyOnly?.selected,
+    };
+  }
+  retain = (text: string, replyTo?: ReplyTo) => {
     const key = "guji-retry-" + this.book.id;
     try {
+      const quoted = "guji-quote-" + this.book.id;
+      if (text && replyTo) sessionStorage.setItem(quoted, JSON.stringify(replyTo));
+      else sessionStorage.removeItem(quoted);
       if (text) sessionStorage.setItem(key, text);
       else sessionStorage.removeItem(key);
     } catch {}
@@ -766,6 +796,7 @@ export class Game {
   retry = this.work.retry;
   cancel = this.work.cancel;
   abortAll = () => {
+    this.replyTo = undefined;
     this.reel = undefined;
     this.work.abortAll();
     this.repair.reset();

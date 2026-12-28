@@ -1,15 +1,33 @@
-import { ArrowUp, Languages, LoaderCircle, Mic, Sparkles, Square, BookOpen, X } from "lucide-react";
+import {
+  ArrowUp,
+  Reply,
+  Languages,
+  LoaderCircle,
+  Mic,
+  Sparkles,
+  Square,
+  BookOpen,
+  X,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { record } from "../bridge/voice";
 import { silence } from "../bridge/reader";
 import { Listen } from "./Reader";
-import { type Game, type Task } from "../engine/game";
+import { acceptRemoval, keepObject, type Game, type Task } from "../engine/game";
 import { one } from "../engine/types";
+import { gotoInput } from "./Atlas";
 import { Btn } from "./controls";
 function Answers({ g }: { g: Game }) {
   const w = g.words;
   const recent = g.w.archive.at(-1);
   const review = recent && recent.origin !== "control" && recent.answer === w.en && w.no === 0;
+  const quote = review && recent.replyOnly ? recent : undefined;
+  const open = () => {
+    if (g.reportKey) g.panel("events");
+    else if (w.no) g.seen(w.no);
+    else if (quote) g.review();
+    else g.panel("log");
+  };
   return (
     <div className="answer shell">
       <button
@@ -22,18 +40,25 @@ function Answers({ g }: { g: Game }) {
       </button>
       <button
         className="lines"
-        onClick={() => (g.reportKey ? g.panel("events") : w.no ? g.seen(w.no) : g.panel("log"))}
+        onClick={open}
         title={g.reportKey ? "查看一夜变化" : w.no ? "查看原因" : "查看对话"}
       >
         <strong lang="en">{w.en}</strong>
         {g.cn && <span>{w.cn}</span>}
         {g.reportKey && <span className="report-cta">看看推演结果 ↗</span>}
       </button>
-      {review && (
-        <button className="compare" type="button" title="对照本次表达" onClick={g.review}>
-          <BookOpen size={14} />
-          对照
+      {quote ? (
+        <button className="compare" onClick={() => gotoInput(g, g.draft, quote)}>
+          <Reply size={14} />
+          回复
         </button>
+      ) : (
+        review && (
+          <button className="compare" type="button" title="对照本次表达" onClick={g.review}>
+            <BookOpen size={14} />
+            对照
+          </button>
+        )
       )}
       <Listen g={g} label="听咕叽说" text={w.en} />
       <Btn
@@ -97,7 +122,7 @@ export function Composer({ g }: { g: Game }) {
     rootId = useRef(g.book.id);
   const send = () => {
     if (g.draft.trim()) {
-      g.enqueue(g.draft, undefined, direct);
+      g.enqueue(g.draft, undefined, direct, undefined, g.replyTo);
       force(false);
     }
   };
@@ -114,7 +139,7 @@ export function Composer({ g }: { g: Game }) {
       g.toast("没听到完整的话，再试一次吧。");
       return;
     }
-    g.enqueue("", clip, direct);
+    g.enqueue("", clip, direct, undefined, g.replyTo);
     force(false);
   };
   useEffect(() => {
@@ -153,7 +178,7 @@ export function Composer({ g }: { g: Game }) {
   const mic = async () => {
     if (armed) return;
     if (audio.current) return stop();
-    if (service && !service.allowAudio && (!service.localSpeech || direct)) {
+    if (service && !service.allowAudio && (!service.localSpeech || direct || g.replyTo)) {
       g.toast("语音创作未开启，请使用英文文字。");
       return;
     }
@@ -183,6 +208,15 @@ export function Composer({ g }: { g: Game }) {
     }
   };
   const name = one(g.w, g.selected)?.name;
+  const reply = g.replyTo;
+  const removalQuestion =
+    reply &&
+    /[?？]/.test(reply.answer) &&
+    /\b(remove|delete|replace|make room|clear away|take away|make space)\b/i.test(reply.answer);
+  const suggest = (text: string) => {
+    g.draftText(text);
+    ref.current?.focus();
+  };
   return (
     <div className="composer">
       {g.moving ? (
@@ -212,6 +246,20 @@ export function Composer({ g }: { g: Game }) {
             </button>
           )}
           <Btn icon={X} label="收起提示" fire={g.dismiss} size={16} />
+        </div>
+      ) : reply ? (
+        <div className="rehearsal shell reply-context">
+          <div>
+            <small>回复咕叽 · {rec ? "正在听你说" : "用英语打字或说话"}</small>
+            <strong lang="en">{reply.answer}</strong>
+            {removalQuestion && !rec && !g.draft && (
+              <div className="reply-suggestions">
+                <button onClick={() => suggest(acceptRemoval)}>同意并继续</button>
+                <button onClick={() => suggest(keepObject)}>保留，换个办法</button>
+              </div>
+            )}
+          </div>
+          {!rec && <Btn icon={X} label="取消回复" size={16} fire={g.cancelReply} />}
         </div>
       ) : g.active ? (
         <JobLine g={g} j={g.active} key={g.active.start} />
@@ -293,13 +341,15 @@ export function Composer({ g }: { g: Game }) {
                 }
               }}
               placeholder={
-                g.active
-                  ? "继续说，下一个想法是…"
-                  : name
-                    ? "对 " + name + " 说…"
-                    : offline
-                      ? "试试 Make it rain."
-                      : "用英语创造，或问咕叽…"
+                reply
+                  ? "用英语回复…"
+                  : g.active
+                    ? "继续说，下一个想法是…"
+                    : name
+                      ? "对 " + name + " 说…"
+                      : offline
+                        ? "试试 Make it rain."
+                        : "用英语创造，或问咕叽…"
               }
             />
             <button
@@ -314,15 +364,18 @@ export function Composer({ g }: { g: Game }) {
             </button>
             <Btn
               icon={Sparkles}
+              off={!!reply}
               label={
                 offline
                   ? "本机模式 · 未配置 AI"
-                  : direct
-                    ? "已指定 AI · 点击恢复自动"
-                    : "这一次直接交给 AI"
+                  : reply
+                    ? "回复将直接交给 AI"
+                    : direct
+                      ? "已指定 AI · 点击恢复自动"
+                      : "这一次直接交给 AI"
               }
               cls="force"
-              pressed={direct}
+              pressed={direct || !!reply}
               fire={() => {
                 if (offline) return g.toast("本机模式。按 README 配置 AI 后即可自由创作。");
                 force(!direct);

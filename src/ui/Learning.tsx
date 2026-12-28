@@ -14,6 +14,7 @@ import {
   Lightbulb,
   Pencil,
   Wrench,
+  Reply,
   Sparkles,
 } from "lucide-react";
 import { SavedVoice } from "./VoiceTracks";
@@ -30,7 +31,7 @@ import {
   revise,
 } from "../bridge/english";
 import { Listen, Voices } from "./Reader";
-import { gotoInput, section } from "./Atlas";
+import { Capacity, gotoInput, section } from "./Atlas";
 function busyMessage(e: unknown) {
   return e instanceof Error && e.name !== "TimeoutError" ? e.message : "本机助手响应较慢，请稍后重试。";
 }
@@ -123,6 +124,20 @@ export function StudyEntry({ g, item, index }: { g: Game; item: Entry; index: nu
   const active = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => active.current?.abort(), []);
   const study = canStudy(item);
+  const actions = study && item.replyOnly && (
+    <div className="turn-actions">
+      <button className="reply-button" onClick={() => gotoInput(g, g.draft, item)}>
+        <Reply size={15} />
+        回复咕叽
+      </button>
+      {index === 0 && (
+        <button className="link" onClick={() => g.repair.absent(item)}>
+          <Wrench size={14} />
+          没造出来？
+        </button>
+      )}
+    </div>
+  );
   const replay = available(g.w, g.snapshots, item) && (
     <button
       className="watch-reel"
@@ -180,12 +195,7 @@ export function StudyEntry({ g, item, index }: { g: Game; item: Entry; index: nu
             {item.answer}
           </span>
         </button>
-        {study && index === 0 && item.replyOnly && (
-          <button className="link" onClick={() => g.repair.absent(item)}>
-            <Wrench size={14} />
-            没造出来？
-          </button>
-        )}
+        {actions}
       </div>
     );
   }
@@ -235,12 +245,8 @@ export function StudyEntry({ g, item, index }: { g: Game; item: Entry; index: nu
         <b>{item.answer}</b>
         <p>{item.cn}</p>
       </div>
-      {study && index === 0 && item.replyOnly && (
-        <button className="link repair-detail" onClick={() => g.repair.absent(item)}>
-          <Wrench size={14} />
-          没造出来？
-        </button>
-      )}
+      {actions && <Capacity g={g} />}
+      {actions}
     </div>
   );
 }
