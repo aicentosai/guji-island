@@ -1,3 +1,5 @@
+import { Home } from "./ui/Home";
+import { silence } from "./bridge/reader";
 import "./ui/theme.css";
 import { lite } from "./edition";
 import { Commands, LocalHistory, LiteHelp } from "./ui/Lite";
@@ -24,6 +26,7 @@ import "./ui/small.css";
 import "./ui/interaction.css";
 import { Climate } from "./ui/Weather";
 import { Time, Worlds } from "./ui/Worlds";
+import "./ui/home.css";
 installLayoutMode();
 const g = new Game();
 const Film = lite ? null : lazy(() => import("./ui/Film"));
@@ -109,6 +112,7 @@ function App() {
   useSyncExternalStore(g.subscribe, g.value);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       if (g.tab === "map" || g.repair.issue || g.reel || g.active?.removal) return;
       if (g.dragging) {
         if (e.key === "Escape") {
@@ -218,11 +222,31 @@ function App() {
   );
 }
 const root = createRoot(document.getElementById("root")!);
-root.render(<App />);
-lock((ok) => {
-  if (ok) void g.begin();
-  else {
-    g.status = "locked";
-    g.notify();
+let started = false;
+function renderRoute() {
+  g.atHome = lite && location.hash !== "#play";
+  if (g.atHome) {
+    if (started) {
+      silence();
+      if (g.status === "ready") {
+        g.panel();
+        g.hidden = false;
+        void g.persist();
+      }
+    }
+    root.render(<Home g={g} />);
+    return;
   }
-});
+  root.render(<App />);
+  if (started) return;
+  started = true;
+  lock((ok) => {
+    if (ok) void g.begin();
+    else {
+      g.status = "locked";
+      g.notify();
+    }
+  });
+}
+if (lite) window.addEventListener("hashchange", renderRoute);
+renderRoute();

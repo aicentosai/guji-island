@@ -1,3 +1,4 @@
+import { AISettings } from "./AISettings";
 import { lite } from "../edition";
 import {
   BookMarked,
@@ -185,6 +186,17 @@ export function Worlds({ g }: { g: Game }) {
       </div>
       {lite ? (
         <>
+          <div className="world-links">
+            <button
+              className="link"
+              onClick={() => {
+                location.hash = "";
+              }}
+            >
+              返回首页
+            </button>
+            <AISettings g={g} home />
+          </div>
           <button className="map-link wide" onClick={() => g.panel("map")}>
             <MapPinned size={20} /> 世界地图 <small>即将开放</small> <Chevron />
           </button>

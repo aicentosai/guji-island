@@ -1,6 +1,7 @@
 import { lite } from "../edition";
 import {
   type LucideIcon,
+  Earth,
   MoveVertical,
   LockKeyhole,
   BookOpen,
@@ -337,14 +338,26 @@ export function Tools({ g }: { g: Game }) {
         <span className="divider" />
         <Btn icon={Focus} label="回到全景" fire={() => g.stage?.home()} />
       </div>
-      <button
-        className="chat-log shell"
-        aria-label="对话记录"
-        title="对话记录"
-        onClick={() => g.panel(g.tab === "log" ? undefined : "log")}
-      >
-        <MessageCircle size={21} />
-      </button>
+      <div className="chat-log">
+        {lite && (
+          <button
+            className="shell"
+            aria-label="世界地图"
+            title="世界地图 · 即将开放"
+            onClick={() => g.panel("map")}
+          >
+            <Earth size={21} />
+          </button>
+        )}
+        <button
+          className="shell"
+          aria-label="对话记录"
+          title="对话记录"
+          onClick={() => g.panel(g.tab === "log" ? undefined : "log")}
+        >
+          <MessageCircle size={21} />
+        </button>
+      </div>
     </>
   );
 }

@@ -1,7 +1,9 @@
+import { AISettings } from "./AISettings";
+import { Dictation } from "./Dictation";
+import { useConnection } from "../bridge/browserAI";
 import { lite } from "../edition";
 import {
   ArrowUp,
-  Earth,
   Reply,
   Languages,
   LoaderCircle,
@@ -23,7 +25,8 @@ function Answers({ g }: { g: Game }) {
   const w = g.words;
   const recent = g.w.archive.at(-1);
   const review = recent && recent.origin !== "control" && recent.answer === w.en && w.no === 0;
-  const quote = !lite && review && recent.replyOnly ? recent : undefined;
+  const connection = useConnection();
+  const quote = (!lite || connection) && review && recent.replyOnly ? recent : undefined;
   const open = () => {
     if (g.reportKey) g.panel("events");
     else if (w.no) g.seen(w.no);
@@ -69,7 +72,11 @@ function Answers({ g }: { g: Game }) {
         label="显示中文"
         fire={() => {
           g.cn = !g.cn;
-          localStorage.setItem("genesis-cn", g.cn ? "1" : "0");
+          try {
+            localStorage.setItem("genesis-cn", g.cn ? "1" : "0");
+          } catch {
+            g.toast("显示偏好只在本次有效。");
+          }
           g.notify();
         }}
         pressed={g.cn}
@@ -100,6 +107,7 @@ function JobLine({ g, j }: { g: Game; j: Task }) {
   );
 }
 export function Composer({ g }: { g: Game }) {
+  const connection = useConnection();
   const ref = useRef<HTMLTextAreaElement>(null);
   const audio = useRef<Awaited<ReturnType<typeof record>> | undefined>(undefined);
   const [armed, setArmed] = useState(false),
@@ -126,7 +134,8 @@ export function Composer({ g }: { g: Game }) {
     rootId = useRef(g.book.id);
   const send = () => {
     if (g.draft.trim()) {
-      g.enqueue(g.draft, undefined, direct, undefined, g.replyTo);
+      if (g.recording) return;
+      g.enqueue(g.draft, undefined, direct, undefined, g.replyTo, lite ? connection?.id : undefined);
       force(false);
     }
   };
@@ -295,14 +304,7 @@ export function Composer({ g }: { g: Game }) {
       )}
       <div className={"compose shell" + (rec ? " recording" : "")}>
         {lite ? (
-          <button
-            className="mic map-launch"
-            aria-label="世界地图"
-            title="世界地图 · 即将开放"
-            onClick={() => g.panel("map")}
-          >
-            <Earth size={25} />
-          </button>
+          <Dictation g={g} />
         ) : (
           <button
             className="mic"
@@ -345,6 +347,7 @@ export function Composer({ g }: { g: Game }) {
           <>
             <textarea
               rows={1}
+              readOnly={lite && g.recording}
               ref={ref}
               aria-label={lite ? "英语指令" : "创造指令或问题"}
               value={g.draft}
@@ -357,7 +360,13 @@ export function Composer({ g }: { g: Game }) {
               }}
               placeholder={
                 lite
-                  ? "试试 Make it rain."
+                  ? g.recording
+                    ? "正在听英语…"
+                    : reply
+                      ? "回复咕叽…"
+                      : connection
+                        ? "用英语创造…"
+                        : "试试 Make it rain."
                   : reply
                     ? "用英语回复…"
                     : g.active
@@ -379,7 +388,9 @@ export function Composer({ g }: { g: Game }) {
               <BookOpen size={17} />
               <span>{lite ? "指令" : "英语助手"}</span>
             </button>
-            {!lite && (
+            {lite ? (
+              <AISettings g={g} />
+            ) : (
               <Btn
                 icon={Sparkles}
                 off={!!reply}
@@ -405,7 +416,7 @@ export function Composer({ g }: { g: Game }) {
               className="send"
               title="发送"
               aria-label="发送"
-              disabled={!g.draft.trim()}
+              disabled={!g.draft.trim() || g.recording}
               onClick={send}
             >
               <ArrowUp size={23} />

@@ -1,3 +1,4 @@
+import { complete } from "./browserAI";
 import { lite } from "../edition";
 import { coaching } from "../engine/english";
 import { clean } from "../engine/changes";
@@ -67,7 +68,7 @@ export function parse(text: string): Work {
     .split("\n");
   const out = blank("", "");
   let world = false;
-  for (let i = 0; i < lines.length;) {
+  for (let i = 0; i < lines.length; ) {
     const line = lines[i++].trim();
     if (/^heard\b/i.test(line)) {
       out.heard = line.replace(/^heard[:\s]*/i, "").trim();
@@ -238,6 +239,31 @@ export function context(
     moreKinds: ranked.slice(36, 200).map(({ s }) => [s.kind, s.en, s.tags.slice(0, 5)]),
   };
 }
+// The browser edition never sends saved worlds, off-island designs, history or audio.
+// Only an explicit reply quotes the associated exchange.
+export async function browserTurn(
+  id: number,
+  w: World,
+  lib: Library,
+  text: string,
+  selected: string | undefined,
+  signal: AbortSignal,
+  replyTo?: ReplyTo,
+) {
+  const active: Library = { ...native };
+  for (const e of w.entities) {
+    active[e.kind] = lib[e.kind];
+    if (e.visual) active[e.visual] = lib[e.visual];
+  }
+  const scene = context(w, active, selected, text);
+  return complete(
+    id,
+    text,
+    { ...scene, name: undefined, conversation: [], recent: [], replyTo },
+    signal,
+  );
+}
+
 export async function requestRaw(
   w: World,
   lib: Library,

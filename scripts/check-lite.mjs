@@ -23,4 +23,4 @@ for (const path of files) {
 }
 assert(files.includes("index.html") && files.some((p) => p.endsWith(".wasm")));
 await copyFile(new URL("../deploy/_headers", import.meta.url), new URL("_headers", root));
-console.log("Lite build verified. Local service endpoints and microphone access excluded.");
+console.log("Lite build verified. Local server endpoints and raw audio capture excluded.");

@@ -76,7 +76,7 @@ export class Game {
     this.notify();
   };
 
-  keepVoice = localStorage.getItem("genesis-voice-" + store.profileId) === "on";
+  keepVoice = false;
   voiceRevision = 0;
   retainVoice = (on: boolean) => {
     this.keepVoice = on;
@@ -127,6 +127,7 @@ export class Game {
     const name = e.name;
     this.apply(op.height == null ? "移动 " + name : name + " · 离地 " + op.height.toFixed(2), [op]);
   };
+  atHome = false;
   hidden = false;
 
   repair = new RepairDesk(this);
@@ -227,7 +228,12 @@ export class Game {
   private noteTimer = 0;
 
   constructor() {
-    this.cn = localStorage.getItem("genesis-cn") === "1";
+    try {
+      this.cn = localStorage.getItem("genesis-cn") === "1";
+      this.keepVoice = localStorage.getItem("genesis-voice-" + store.profileId) === "on";
+    } catch {
+      /* Browser storage may be disabled. Keep privacy defaults. */
+    }
   }
   subscribe = (fn: () => void) => {
     this.signals.add(fn);
@@ -547,6 +553,7 @@ export class Game {
     if (
       this.status !== "ready" ||
       document.hidden ||
+      this.atHome ||
       this.tab === "map" ||
       !this.speed ||
       this.switching ||

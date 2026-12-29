@@ -1,3 +1,4 @@
+import { permitted } from "../bridge/browserAI";
 import { lite } from "../edition";
 import { dropDrafts, preloadArt } from "../art/figures";
 import { prepare } from "./revisions";
@@ -7,7 +8,7 @@ import { PositionLocked } from "./position";
 import { hasChinese } from "./english";
 import { shortForm } from "../bridge/english";
 import { quick } from "../bridge/fast";
-import { hear, requestRaw, parse } from "../bridge/protocol";
+import { browserTurn, hear, requestRaw, parse } from "../bridge/protocol";
 import { edit, inspectWork } from "./changes";
 import { reuse } from "./recipes";
 import { compileLaws } from "../bridge/runner";
@@ -16,6 +17,7 @@ import { type Entity, type ReplyTo, type Work, type World, one } from "./types";
 import type { Game } from "./game";
 export type Task = {
   text: string;
+  connectionId?: number;
   audio?: string;
   keepClip?: boolean;
   selected?: string;
@@ -69,7 +71,14 @@ export class CreationQueue {
     this.game.commit(result, text, this.game.library, true, keepClip ? spoken : undefined);
     return true;
   }
-  enqueue = (text: string, audio?: string, direct = false, work?: Work, replyTo?: ReplyTo) => {
+  enqueue = (
+    text: string,
+    audio?: string,
+    direct = false,
+    work?: Work,
+    replyTo?: ReplyTo,
+    connectionId?: number,
+  ) => {
     // Replies must reach the model, even if the answer matches a local shortcut.
     if (replyTo) direct = true;
     if (this.game.repair.running) return this.game.toast("请先结束修复。");
@@ -97,6 +106,7 @@ export class CreationQueue {
     if (!work) this.game.retain("");
     const job: Task = {
       text,
+      connectionId,
       audio,
       keepClip: this.game.keepVoice,
       direct,
@@ -222,38 +232,49 @@ export class CreationQueue {
       const snapshot = structuredClone(this.game.w);
       const modeling = !work || typeof work === "string";
       if (!work || typeof work === "string") {
-        if (lite) {
+        if (lite && !permitted(j.connectionId)) {
           if (!this.game.draft) this.game.draftText(j.text);
-          this.game.toast("轻量版还不认识这句话。点「指令」看看可以怎么玩。");
+          this.game.toast("试试「指令」里的例句，或点星光配置 AI 自由创作。");
           return;
         }
         this.game.retain(j.text || j.heard || "", j.replyTo);
         source = snapshot;
         const marks: [number, number][] = [];
-        raw = await requestRaw(
-          snapshot,
-          this.game.library,
-          j.text,
-          j.selected,
-          j.audio,
-          signal,
-          (n, h, p) => {
-            j.length = n;
-            const stamp = Math.round(performance.now() - j.start);
-            if (n && (!marks.length || stamp - marks.at(-1)![0] >= 150)) marks.push([stamp, n]);
-            if (marks.length > 144) marks.splice(1, 1);
-            if (h && h !== j.heard) {
-              j.heard = h;
-              this.game.retain(h, j.replyTo);
-            }
-            status(p ? "正在创造 · " + p : n ? "正在描绘" : "咕叽在想");
-          },
-          this.game.recipes,
-          undefined,
-          j.replyTo,
-        );
+        raw = lite
+          ? await browserTurn(
+              j.connectionId!,
+              snapshot,
+              this.game.library,
+              j.text,
+              j.selected,
+              signal,
+              j.replyTo,
+            )
+          : await requestRaw(
+              snapshot,
+              this.game.library,
+              j.text,
+              j.selected,
+              j.audio,
+              signal,
+              (n, h, p) => {
+                j.length = n;
+                const stamp = Math.round(performance.now() - j.start);
+                if (n && (!marks.length || stamp - marks.at(-1)![0] >= 150)) marks.push([stamp, n]);
+                if (marks.length > 144) marks.splice(1, 1);
+                if (h && h !== j.heard) {
+                  j.heard = h;
+                  this.game.retain(h, j.replyTo);
+                }
+                status(p ? "正在创造 · " + p : n ? "正在描绘" : "咕叽在想");
+              },
+              this.game.recipes,
+              undefined,
+              j.replyTo,
+            );
         signal.throwIfAborted();
         work = parse(raw);
+        if (lite) work.heard = undefined;
         work.progress = marks;
       }
 
@@ -381,7 +402,11 @@ export class CreationQueue {
         this.game.retain(j.text || j.heard || "", j.replyTo);
         const reason = (e instanceof Error ? e.message : String(e)).slice(0, 225);
         const words = (j.audio ? j.heard : j.text)?.trim();
-        if (!j.replyTo && raw && words && !hasChinese(words))
+        if (lite && !j.work && !this.game.draft) {
+          this.game.draftText(j.text);
+          this.game.replyTo = j.replyTo;
+        }
+        if (!lite && !j.replyTo && raw && words && !hasChinese(words))
           this.game.repair.keep(raw, words, reason, j.selected, j.audio, source, j.keepClip);
         else this.game.warn(reason);
       }

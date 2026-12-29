@@ -1,3 +1,5 @@
+import { Listen } from "./Reader";
+import { useConnection } from "../bridge/browserAI";
 import { ArrowRight, BookOpen, ExternalLink, Shapes } from "lucide-react";
 import type { Game } from "../engine/game";
 import { stamp } from "../engine/types";
@@ -41,6 +43,7 @@ export function Commands({ g }: { g: Game }) {
 }
 
 export function LocalHistory({ g }: { g: Game }) {
+  const connection = useConnection();
   return (
     <>
       <button className="action wide" onClick={() => g.panel("english")}>
@@ -64,6 +67,14 @@ export function LocalHistory({ g }: { g: Game }) {
             </div>
             <p lang="en">{line.answer}</p>
             {line.cn && <span>{line.cn}</span>}
+            <div className="split">
+              <Listen g={g} text={line.answer} label="朗读回答" />
+              {connection && line.replyOnly && (
+                <button className="link" onClick={() => gotoInput(g, g.draft, line)}>
+                  回复咕叽
+                </button>
+              )}
+            </div>
           </article>
         ))}
       <button className="link" onClick={() => g.panel("events", true)}>
@@ -99,7 +110,10 @@ export function LiteHelp({ g }: { g: Game }) {
         我的世界 <ArrowRight size={16} />
       </button>
       {section("更多玩法")}
-      <p>轻量版支持内置指令和造物组合。想用语音、AI 自由创作或录制回放，可以在电脑上安装开源完整版。</p>
+      <p>
+        点麦克风说英语，检查文字后再发送。点喇叭听英语。浏览器可能在线处理语音，设备不支持时仍可打字。点星光配置自己的
+        AI 接口，自由创作可能产生费用。想录制回放可安装开源完整版。
+      </p>
       <a
         className="link"
         href="https://github.com/mu-2025/guji-island"

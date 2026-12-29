@@ -5,7 +5,12 @@ import { profileId } from "../engine/storage";
 export type Tone = "light" | "warm" | "calm";
 const preference = "genesis-reader-" + profileId;
 const channel = new Set<() => void>();
-let tone = (localStorage.getItem(preference) || "light") as Tone;
+let tone: Tone = "light";
+try {
+  tone = (localStorage.getItem(preference) || "light") as Tone;
+} catch {
+  /* Storage may be disabled. */
+}
 let status = { phase: "idle" as "idle" | "loading" | "playing", text: "", slow: false, tone, focus: "" };
 let controller: AbortController | undefined;
 let audio: AudioContext | undefined, source: AudioBufferSourceNode | undefined;
@@ -123,10 +128,50 @@ export async function playOriginal(id: string, problem: (s: string) => void) {
     if (controller === ac) silence();
   }
 }
+let remoteVoiceAllowed = false;
+function browserRead(text: string, slow: boolean, problem: (s: string) => void, focus: string) {
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance)
+    return problem("此浏览器不支持朗读，可以直接阅读英语文字。");
+  const synth = window.speechSynthesis;
+  try {
+    const voices = synth.getVoices().filter((v) => /^en(?:[-_]|$)/i.test(v.lang));
+    const local = voices.find((v) => v.localService);
+    if (!local && !remoteVoiceAllowed) {
+      if (
+        !window.confirm(
+          "没有检测到本机英语音色。浏览器可能把要朗读的文字交给在线语音服务。本页允许使用这种朗读方式吗？",
+        )
+      )
+        return;
+      remoteVoiceAllowed = true;
+    }
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voice = local || voices[0];
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang || "en-US";
+    utterance.rate = slow ? 0.75 : 0.96;
+    const job = (controller = new AbortController());
+    const finish = (error = false) => {
+      if (controller !== job) return;
+      silence();
+      if (error) problem("朗读失败，请检查英语音色或浏览器语音设置。");
+    };
+    const timeout = window.setTimeout(() => finish(true), Math.max(15000, text.length * 200));
+    job.signal.addEventListener("abort", () => clearTimeout(timeout), { once: true });
+    utterance.onend = () => finish();
+    utterance.onerror = () => finish(true);
+    publish({ phase: "playing", text, slow, focus });
+    synth.speak(utterance);
+  } catch {
+    silence();
+    problem("此设备暂时无法朗读英语。");
+  }
+}
 export async function readAloud(text: string, slow: boolean, problem: (s: string) => void, focus = "") {
   const isActive = status.phase !== "idle" && status.text === text && status.slow === slow;
   silence();
   if (isActive || !text.trim()) return;
+  if (lite) return browserRead(text, slow, problem, focus);
   const job = (controller = new AbortController());
   const signal = job.signal;
   publish({ phase: "loading", text, slow, focus });

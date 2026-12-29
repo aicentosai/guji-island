@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>咕叽岛 · 首页配图</title>
+<button disabled>导出首页配图</button>
+<canvas style="width: 1200px; height: 900px; display: block"></canvas>
+<script type="module">
+  // Render only a synthetic starting world, independently of IndexedDB.
+  import { Stage } from "../src/art/stage";
+  import { native, start } from "../src/engine/library";
+  const world = start("初始小岛", "island", 342);
+  const canvas = document.querySelector("canvas");
+  const noop = () => {};
+  const stage = new Stage(canvas, {
+    world: () => world,
+    catalog: () => native,
+    speed: () => 0,
+    allowDrag: () => false,
+    onDrag: noop,
+    onDrop: noop,
+    hint: noop,
+    onTap: noop,
+    onInspect: noop,
+    selected: noop,
+    project: noop,
+    onError: console.error,
+  });
+  stage.gl.setPixelRatio(1);
+  const save = document.querySelector("button");
+  requestAnimationFrame(() => requestAnimationFrame(() => (save.disabled = false)));
+  save.onclick = () => {
+    const link = document.createElement("a");
+    link.href = canvas.toDataURL("image/webp", 0.96);
+    link.download = "island.webp";
+    link.click();
+  };
+</script>
