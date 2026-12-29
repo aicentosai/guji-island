@@ -46,13 +46,16 @@ export type Tab =
   | "english"
   | "help"
   | "trace";
+const initialIsland = "初始小岛";
+const oldIsland = "晴芽岛";
+
 function seed() {
   return crypto.getRandomValues(new Uint32Array(1))[0] % 9999999;
 }
 export const acceptRemoval = "Yes, please remove it and finish my original request in the same step.";
 export const keepObject = "No, please keep it. Is there another way?";
 export class Game {
-  book: Book = { id: "loading", world: start("晴芽岛", "island", 1) };
+  book: Book = { id: "loading", world: start(initialIsland, "island", 1) };
   get w() {
     return this.book.world;
   }
@@ -263,12 +266,15 @@ export class Game {
     try {
       const [id, worlds, species, recipes] = await store.open();
       for (const s of species) this.library[s.kind] = s;
+      for (const m of worlds) {
+        if (!m.from && m.mode === "island" && m.title === oldIsland) m.title = initialIsland;
+      }
       this.metas = worlds;
       this.recipes = recipes;
       const first = id ? await store.getWorld(id) : undefined;
       const book = first || {
         id: store.uuid(),
-        world: start("晴芽岛", "island", seed()),
+        world: start(initialIsland, "island", seed()),
       };
       await this.openBook(book, !first);
       window.addEventListener("pagehide", () => {
@@ -331,6 +337,13 @@ export class Game {
       this.abortAll();
       this.runner.reset();
       const copies = await store.getSnapshots(book.id);
+      // Update the original default in memory, including undo points from older saves.
+      if (!fresh && !book.from && book.world.mode === "island") {
+        if (book.world.name === oldIsland) book.world.name = initialIsland;
+        for (const { world } of copies) {
+          if (world.name === oldIsland) world.name = initialIsland;
+        }
+      }
       book.world.traits.balance ??= true;
       splitRecords(book.world);
       for (const l of book.world.laws) {
