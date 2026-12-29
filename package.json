@@ -7,7 +7,8 @@
   "scripts": {
     "build": "node scripts/build.mjs && tsc --noEmit && vite build",
     "start": "python3 guji_island.py",
-    "test": "python3 -m unittest discover -s tests"
+    "test": "python3 -m unittest discover -s tests",
+    "check:collection": "node scripts/build.mjs && node scripts/check-collection.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",

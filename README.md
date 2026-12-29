@@ -31,7 +31,19 @@ python3 guji_island.py
 | 看看明早 | 点时钟，选「推演到明早」。点「足迹」追溯变化 |
 | 记录一次创作 | 打开「对话记录」→「回放」，选镜头、画幅和声音。没有本机配音时可选仅音效 |
 
-在「万物」里可以查看岛上物体和自定义造物的数量。每座岛最多容纳 72 个物体，其中最多 12 个自定义造物。隐藏的物体仍占名额，留在造物库里的物种不占名额。
+## 打开公共造物库
+
+进入 **万物 → 从造物库添加**，可以挑选 23 款内置造物，或一键放入 7 组带法则的互动组合。安装后可离线使用，无需登录或配置 AI。
+
+| ![星空鲸宝宝](src/collection/images/whale.webp) | ![彩虹拱桥](src/collection/images/arch.webp) | ![踏步小象](src/collection/images/elephant.webp) | ![发条孔雀](src/collection/images/peacock.webp) |
+| :---: | :---: | :---: | :---: |
+| 星空鲸宝宝 | 彩虹拱桥 | 踏步小象 | 发条孔雀 |
+
+- 在「内置」中搜索「鲸」或 `whale`，点卡片即可放置。也可以直接输入 `Add a sky whale.` 或 `Add a clockwork peacock.`。
+- 在「组合」中选择「星空鲸的金色雨」。等小鲸落下后，选中它并点「轻触」，让它再次跃起。还可以试试「彩虹桥上的小猴」和「风里的热气球」。
+- 个人作品仍在「我的」里。游戏不会自动把你的作品、对话或存档加入公共库。
+
+每座岛最多容纳 72 个物体，其中内置和自创造物合计最多 12 件。隐藏仍占名额，尚未放上岛的造型不占名额。[查看全部互动和造物贡献方法](docs/collection.md)。
 
 ## 接入自己的 AI
 
@@ -65,6 +77,7 @@ GENESIS_PROVIDER=agent GENESIS_AGENT='["python3","examples/agent.py"]' python3 g
 
 | 路径 | 职责 |
 | --- | --- |
+| [src/collection](src/collection) | 可离线使用的造型、预览图和互动组合 |
 | [src/engine](src/engine) | 世界状态、生态模拟、寻路、操作校验、存档和分支 |
 | [src/bridge](src/bridge) | 快捷指令、创作协议、麦克风、QuickJS 执行器 |
 | [src/art](src/art) · [src/ui](src/ui) | Three.js 场景与 React 界面 |

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>咕叽岛 · 造型预览</title>
+  <style>
+    body {
+      font: 15px system-ui;
+      background: #fdfbf1;
+      color: #17504b;
+      max-width: 1120px;
+      margin: 24px auto;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+    }
+    a {
+      text-decoration: none;
+      color: inherit;
+      text-align: center;
+      border-radius: 18px;
+      background: #def4ed;
+      padding: 8px;
+    }
+    img {
+      width: 100%;
+      display: block;
+    }
+  </style>
+  <h1>咕叽岛 · 造型预览</h1>
+  <p>点击造型下载透明背景的 WebP 图片。</p>
+  <output></output>
+  <main></main>
+  <script type="module" src="./previews.ts"></script>
+</html>

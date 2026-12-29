@@ -1,0 +1,140 @@
+.tab-species .pane-head h2 {
+  flex: 1;
+}
+.tab-species .options {
+  margin-top: 0;
+}
+.shelf .collection-search {
+  margin-top: 0;
+}
+.tab-species .shelf-body {
+  container-type: inline-size;
+  container-name: collection;
+}
+@container collection (min-width:410px) {
+  .tab-species .bundle-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-height: 600px) {
+  html[data-layout="landscape"] .tab-species .design-grid {
+    grid-template-columns: 1fr;
+  }
+  html[data-layout="landscape"] .tab-species .design-card {
+    display: grid;
+    grid-template-columns: 38% 1fr;
+    align-content: center;
+    align-items: end;
+    column-gap: 5px;
+    padding: 6px;
+  }
+  html[data-layout="landscape"] .design-picture {
+    grid-row: span 2;
+    margin-bottom: 0;
+  }
+  html[data-layout="landscape"] .design-card small {
+    align-self: start;
+  }
+}
+.collection-info {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  color: var(--dim);
+  margin-top: 10px;
+  font-size: 13px;
+}
+.design-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr));
+  gap: 12px 10px;
+}
+.shelf .design-card,
+.shelf .bundle {
+  background: #fff;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  text-align: left;
+}
+.shelf .design-card {
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-start;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 5px 9px;
+}
+.design-card b,
+.design-card small {
+  margin: 0 4px;
+}
+.design-picture {
+  background: linear-gradient(145deg, #eef8ed, #d6f1ed);
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  position: relative;
+  margin-bottom: 6px;
+}
+.design-picture img {
+  width: 100%;
+  aspect-ratio: 16/11;
+  object-fit: contain;
+}
+.design-card:nth-child(4n + 2) .design-picture,
+.design-card:nth-child(4n + 3) .design-picture {
+  background: linear-gradient(150deg, #fff5d6, #ffe5d8);
+}
+.design-grid .design-picture:is(.design-stars, .design-saddle, .design-dreams, .design-splash) {
+  background: linear-gradient(140deg, #385387, #5788b3);
+}
+.design-picture svg {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  color: var(--teal);
+  background: #fff;
+  border-radius: 50%;
+}
+.bundle-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+.shelf .bundle {
+  display: grid;
+  grid-template-columns: 28% minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px;
+}
+.bundle small {
+  display: block;
+  margin-top: 4px;
+}
+.bundle-art {
+  display: grid;
+  background: #ebf6ed;
+  border-radius: 9px;
+  padding: 5px 0;
+}
+.bundle-art img {
+  width: 100%;
+}
+.bundle-art img + img {
+  margin-top: -12%;
+  width: 80%;
+  justify-self: end;
+}
+.bundle svg,
+.bundle small:last-child {
+  color: var(--teal);
+}
+.shelf :is(.design-card, .bundle):hover:not(:disabled) {
+  border-color: var(--teal);
+  box-shadow: 0 3px 10px #15493b12;
+}
+.shelf :is(.design-card, .bundle):disabled {
+  opacity: 0.62;
+}

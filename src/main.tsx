@@ -1,12 +1,13 @@
 import "./ui/theme.css";
-import { ChevronRight, Pause, Scan, Sunrise } from "lucide-react";
+import { ArrowLeft, ChevronRight, Pause, Scan, Sunrise } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { Game, type Tab, type Task } from "./engine/game";
 import { lock } from "./engine/storage";
 import { clock, isNight } from "./engine/types";
 import { installLayoutMode } from "./layout-mode";
-import { Atlas, Detail, Species } from "./ui/Atlas";
+import { Species } from "./ui/Collection";
+import { Atlas, Detail } from "./ui/Atlas";
 import { Chat, Help, Laws } from "./ui/Book";
 import { Events, TracePanel } from "./ui/Chronicle";
 import { English } from "./ui/Learning";
@@ -46,6 +47,9 @@ function Panel({ tab }: { tab: Tab }) {
   return (
     <aside className={"shelf shell tab-" + tab} aria-label={labels[tab]}>
       <div className="pane-head">
+        {tab === "species" && (
+          <Btn label="返回岛上万物" icon={ArrowLeft} fire={() => g.panel("objects")} cls="ghost" />
+        )}
         <h2>{labels[tab]}</h2>
         <Btn label="收起侧栏" icon={ChevronRight} fire={() => g.panel()} cls="fold" />
       </div>

@@ -4,7 +4,6 @@ import {
   AudioLines,
   Cat,
   ChevronRight,
-  CirclePlus,
   Cloud,
   Component,
   Diamond,
@@ -33,6 +32,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { type Game } from "../engine/game";
+import { collection, designs } from "../collection";
 import { capacity, mood, native } from "../engine/library";
 import { lift, MAX_LIFT } from "../engine/position";
 import {
@@ -107,7 +107,7 @@ export function Back({ text, fire }: { text: string; fire: () => void }) {
     </button>
   );
 }
-const roles = {
+export const roles = {
   companion: "伙伴",
   walker: "居民",
   wing: "传粉者",
@@ -128,7 +128,7 @@ export function Card({ g, e }: { g: Game; e: Entity }) {
           </b>
           <small>
             {s.title}
-            {!native[e.visual ?? e.kind] && " · 自定义"}
+            {designs.has(e.visual ?? e.kind) ? " · 内置" : !native[e.visual ?? e.kind] && " · 自定义"}
             {e.role === "object" || e.role === "shelter" ? "" : " · " + mood(e)}
           </small>
         </div>
@@ -151,9 +151,9 @@ export function Capacity({ g }: { g: Game }) {
   const { total, maxTotal, custom, maxCustom } = capacity(g.w);
   return (
     <div className="island-capacity">
-      岛上物体 {total}/{maxTotal} · 其中自定义 {custom}/{maxCustom}
+      岛上物体 {total}/{maxTotal} · 内置和自创 {custom}/{maxCustom}
       {custom >= maxCustom ? (
-        <div>自定义名额已满。移除一件自定义造物才能再添一件，隐藏仍占名额。</div>
+        <div>造物名额已满。移除一件内置或自创造物才能再添一件，隐藏仍占名额。</div>
       ) : total >= maxTotal ? (
         <div>物体总数已满。移除一个才能再添一个，隐藏仍占名额。</div>
       ) : null}
@@ -183,7 +183,12 @@ export function Atlas({ g }: { g: Game }) {
     <>
       <button className="action wide" onClick={() => g.panel("species")}>
         <Shapes size={19} />
-        从造物库添加 <small>{Object.keys(g.library).length - 1} 种</small>
+        从造物库添加{" "}
+        <small>
+          {collection.length +
+            Object.keys(g.library).filter((k) => k !== "guji" && !designs.has(k)).length}{" "}
+          种
+        </small>
         <Chevron />
       </button>
       <Capacity g={g} />
@@ -209,32 +214,6 @@ export function Atlas({ g }: { g: Game }) {
         ))}
       </div>
       {!ordered.length && <p className="quiet">还没找到。你可以用英语创造它。</p>}
-    </>
-  );
-}
-export function Species({ g }: { g: Game }) {
-  const novel = Object.values(g.library).filter((s) => !native[s.kind]);
-  return (
-    <>
-      <Back text="岛上万物" fire={() => g.panel("objects")} />
-      <p>点击加号直接放进当前世界。新的独立造型通过沙箱检查后，会留在这个浏览器的造物库中。</p>
-      {section("我的创造", <small>{novel.length} 种</small>)}
-      {!novel.length && <p className="quiet">试试描述一个从未见过的东西。</p>}
-      {[...novel, ...Object.values(native).filter((s) => s.kind !== "guji")].map((s, i) => (
-        <div key={s.kind}>
-          {i === novel.length && section("基础物种")}
-          <button className="row" onClick={() => g.add(s.kind)} title={s.desc || s.title}>
-            <Emblem kind={s.kind} />
-            <div>
-              <b>{s.title}</b>
-              <small>
-                {s.en} · {s.family ? "更新版" : roles[s.role]}
-              </small>
-            </div>
-            <CirclePlus size={20} />
-          </button>
-        </div>
-      ))}
     </>
   );
 }

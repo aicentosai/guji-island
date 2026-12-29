@@ -1,4 +1,5 @@
 // Optional single-clause shortcuts. Never consume the first half of a creative request.
+import { collection, designs } from "../collection";
 import { native } from "../engine/library";
 import { type Change, clock, type Library, num, one, skies, type World } from "../engine/types";
 import { blank } from "./protocol";
@@ -170,15 +171,21 @@ export function quick(w: World, lib: Library, text: string, selected?: string): 
         [a.kind, a.title, a.en, ...(native[k] ? a.tags : [])].some((n) => forms(norm(n)).includes(noun))
       );
     });
+    if (!kinds.length) {
+      for (const item of collection) {
+        if ([item.en, ...item.tags].some((n) => forms(norm(n)).includes(noun))) kinds.push(item.kind);
+      }
+    }
     if (kinds.length === 1) {
       const kind = kinds[0],
+        spec = lib[kind] ?? designs.get(kind)!,
         count = counts[add[1]] || +add[1],
         data = shade ? { color: colors[shade] } : undefined;
       return blank(
         count === 1
-          ? "Meet our new " + lib[kind].en.toLowerCase() + "!"
+          ? "Meet our new " + spec.en.toLowerCase() + "!"
           : "There are " + count + " new arrivals!",
-        "新增 " + count + " 个" + lib[kind].title,
+        "新增 " + count + " 个" + spec.title,
         [{ op: "create", kind, count, data }],
       );
     }

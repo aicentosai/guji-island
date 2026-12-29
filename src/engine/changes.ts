@@ -348,7 +348,9 @@ export function edit(w: World, lib: Library, work: Work, request: string) {
   const ids = [...new Set([...work.ops.flatMap((op) => applyOp(w, lib, op)), ...moved])];
   if (customObjects(w).length > MAX_CUSTOM)
     throw Error(
-      "自定义造物最多 " + MAX_CUSTOM + " 件，请在「万物」里移除旧的自定义造物。隐藏仍占名额。",
+      "内置和自创造物合计最多 " +
+        MAX_CUSTOM +
+        " 件，请在「万物」里移除旧的内置或自创造物。隐藏仍占名额。",
     );
   for (const item of work.laws) {
     if (Object.hasOwn(w.traits, item.id)) throw Error("基础生态法则请用开关调整。");

@@ -10,6 +10,9 @@ __pycache__/
 .pytest_cache/
 
 # Private configuration, model weights and local sessions
+/AGENTS.override.md
+/*.command
+/game-db/
 .env*
 !.env.example
 *.local

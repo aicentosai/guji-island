@@ -1,5 +1,6 @@
 import { dropDrafts, preloadArt } from "../art/figures";
 import { prepare } from "./revisions";
+import { designs, installDesigns } from "../collection";
 import { capacity } from "./library";
 import { PositionLocked } from "./position";
 import { hasChinese } from "./english";
@@ -55,7 +56,12 @@ export class CreationQueue {
       }
       return true;
     }
-    if (result.ops.some((op) => op.op === "create" && this.game.library[op.kind!]?.source)) return false;
+    if (
+      result.ops.some(
+        (op) => op.op === "create" && (this.game.library[op.kind!]?.source || designs.has(op.kind!)),
+      )
+    )
+      return false;
     result.coach = shortForm(result, this.game.w, this.game.library, text);
     result.via = "本机即时";
     result.origin = spoken ? "voice" : "typed";
@@ -207,7 +213,10 @@ export class CreationQueue {
       }
       status("咕叽在想");
       let work =
-        j.work || (!j.direct && !j.audio && quick(this.game.w, this.game.library, j.text, j.selected));
+        j.work ||
+        (!j.direct &&
+          (!j.audio || j.heard) &&
+          quick(this.game.w, this.game.library, j.heard || j.text, j.selected));
       const snapshot = structuredClone(this.game.w);
       const modeling = !work || typeof work === "string";
       if (!work || typeof work === "string") {
@@ -251,12 +260,15 @@ export class CreationQueue {
       }
       if (j.audio && !work.heard && !j.heard) throw Error("没有听清原话，世界保持不变。请再说一次。");
       work.origin = j.work ? "control" : j.audio ? "voice" : "typed";
-      if (!work.coach && !modeling && !j.work)
-        work.coach = shortForm(work, this.game.w, this.game.library, title);
+      if (!modeling) {
+        await installDesigns(work, this.game.library, snapshot);
+        signal.throwIfAborted();
+      }
       prepare(snapshot, this.game.library, work, j.selected, j.replyTo?.original || title);
       reuse(this.game.w, work, this.game.recipes);
       signal.throwIfAborted();
       const lib = inspectWork(work, this.game.library);
+      if (!work.coach && !modeling && !j.work) work.coach = shortForm(work, this.game.w, lib, title);
       status("检查新世界");
       const preview = structuredClone(this.game.w);
       const ids = edit(preview, lib, work, title);
@@ -344,8 +356,9 @@ export class CreationQueue {
         this.game.retain("");
         this.game.repair.resolveMatching(title, j.selected);
       }
-      if (work.species.length)
+      if (work.species.length && modeling)
         this.game.toast("已加入造物库 · " + work.species.map((s) => s.title).join("、"));
+      else if (j.work && work.laws.length && this.game.speed) this.game.toast("已添加 · " + work.cn);
     } catch (e) {
       controller?.abort();
       dropDrafts();

@@ -1,3 +1,4 @@
+import { designs } from "../collection";
 import { wav } from "../bridge/pcm";
 import { remember, type Line } from "../cinema/memory";
 import { readSaved, storageKey, type Saved } from "../bridge/english";
@@ -778,7 +779,7 @@ export class Game {
     }
   };
   add = (kind: string) => {
-    const s = this.library[kind];
+    const s = designs.get(kind) ?? this.library[kind];
     if (!s) return;
     const cmd = blank("Meet our new " + s.en + "!", "新增" + s.title, [{ op: "create", kind }]);
     this.panel();
