@@ -1,3 +1,4 @@
+import { lite } from "../edition";
 import { ArrowRight, Feather, Pencil, Trash2, Volume2, Wrench } from "lucide-react";
 import { explain } from "../repair/explain";
 import { StudyEntry } from "./Learning";
@@ -61,20 +62,29 @@ export function Laws({ g }: { g: Game }) {
   const [rm, remove] = useState("");
   return (
     <>
-      <button className="action wide" onClick={() => gotoInput(g, "")}>
-        <Feather size={17} />
-        用英语写下法则
-        <ArrowRight size={17} />
-      </button>
-      {section("你制定的法则", <small>{g.w.laws.length} 条</small>)}
-      {!g.w.laws.length && (
-        <div className="paper">
-          <b>你希望什么事情反复发生？</b>
-          <p>
-            说出条件和变化。可以用 <em>Whenever…</em> 开始，也可以完全按自己的方式说。
-          </p>
-        </div>
+      {lite ? (
+        <button className="action wide" onClick={() => g.panel("species")}>
+          打开造物库 <ArrowRight size={17} />
+        </button>
+      ) : (
+        <button className="action wide" onClick={() => gotoInput(g, "")}>
+          <Feather size={17} />
+          用英语写下法则
+          <ArrowRight size={17} />
+        </button>
       )}
+      {section("你制定的法则", <small>{g.w.laws.length} 条</small>)}
+      {!g.w.laws.length &&
+        (lite ? (
+          <p>在造物库切换到「组合」，添加后就能在这里管理它的法则。</p>
+        ) : (
+          <div className="paper">
+            <b>你希望什么事情反复发生？</b>
+            <p>
+              说出条件和变化。可以用 <em>Whenever…</em> 开始，也可以完全按自己的方式说。
+            </p>
+          </div>
+        ))}
       {g.w.laws
         .slice()
         .reverse()
@@ -126,17 +136,22 @@ export function Laws({ g }: { g: Game }) {
               })}
             </div>
             <div className="split">
-              <button
-                className="link"
-                onClick={() => gotoInput(g, "Change the rule “" + l.en + "” so that ")}
-              >
-                <Pencil size={13} />
-                改写
-              </button>
-              <button className="link" onClick={() => g.repair.target("law", l.id)}>
-                <Wrench size={13} />
-                {l.warning ? "修复" : "效果不对？"}
-              </button>
+              {!lite && (
+                <>
+                  {" "}
+                  <button
+                    className="link"
+                    onClick={() => gotoInput(g, "Change the rule “" + l.en + "” so that ")}
+                  >
+                    <Pencil size={13} />
+                    改写
+                  </button>
+                  <button className="link" onClick={() => g.repair.target("law", l.id)}>
+                    <Wrench size={13} />
+                    {l.warning ? "修复" : "效果不对？"}
+                  </button>
+                </>
+              )}
               <button
                 className="link danger"
                 onClick={() => {

@@ -1,5 +1,7 @@
+import { lite } from "../edition";
 import {
   ArrowUp,
+  Earth,
   Reply,
   Languages,
   LoaderCircle,
@@ -21,7 +23,7 @@ function Answers({ g }: { g: Game }) {
   const w = g.words;
   const recent = g.w.archive.at(-1);
   const review = recent && recent.origin !== "control" && recent.answer === w.en && w.no === 0;
-  const quote = review && recent.replyOnly ? recent : undefined;
+  const quote = !lite && review && recent.replyOnly ? recent : undefined;
   const open = () => {
     if (g.reportKey) g.panel("events");
     else if (w.no) g.seen(w.no);
@@ -53,6 +55,7 @@ function Answers({ g }: { g: Game }) {
           回复
         </button>
       ) : (
+        !lite &&
         review && (
           <button className="compare" type="button" title="对照本次表达" onClick={g.review}>
             <BookOpen size={14} />
@@ -108,6 +111,7 @@ export function Composer({ g }: { g: Game }) {
     localSpeech: boolean;
   }>();
   useEffect(() => {
+    if (lite) return;
     const controller = new AbortController();
     fetch("/status", { signal: controller.signal })
       .then((response) => response.json())
@@ -115,7 +119,7 @@ export function Composer({ g }: { g: Game }) {
       .catch(() => {});
     return () => controller.abort();
   }, []);
-  const offline = service?.provider === "off";
+  const offline = lite || service?.provider === "off";
   const rec = seconds >= 0,
     level = useRef<HTMLDivElement>(null),
     alive = useRef(true),
@@ -234,13 +238,13 @@ export function Composer({ g }: { g: Game }) {
       ) : g.error ? (
         <div className="warning shell" role="alert">
           <span>{g.error}</span>
-          {g.failed && (!g.repair.notice || g.repair.notice.kind === "draft") && (
+          {!lite && g.failed && (!g.repair.notice || g.repair.notice.kind === "draft") && (
             <>
               <button onClick={() => g.retry(true)}>改写</button>
               {!g.repair.notice && <button onClick={() => g.retry()}>重试</button>}
             </>
           )}
-          {g.repair.notice && (
+          {!lite && g.repair.notice && (
             <button className="repair-open" onClick={() => g.repair.open(g.repair.notice)}>
               修复
             </button>
@@ -290,29 +294,40 @@ export function Composer({ g }: { g: Game }) {
         g.showHint && <Answers g={g} />
       )}
       <div className={"compose shell" + (rec ? " recording" : "")}>
-        <button
-          className="mic"
-          aria-label={rec ? "结束并发送语音" : "开始用英语说话"}
-          onClick={mic}
-          title={
-            rec
-              ? "再点一次发送"
-              : service?.allowAudio
-                ? "点一次录音，再点一次发送，AI 服务可能收到原声"
-                : service?.localSpeech
-                  ? "本机短句识别"
-                  : "语音创作未开启"
-          }
-          disabled={armed}
-        >
-          {rec ? (
-            <Square fill="currentColor" size={18} />
-          ) : armed ? (
-            <LoaderCircle className="spin" />
-          ) : (
-            <Mic size={25} />
-          )}
-        </button>
+        {lite ? (
+          <button
+            className="mic map-launch"
+            aria-label="世界地图"
+            title="世界地图 · 即将开放"
+            onClick={() => g.panel("map")}
+          >
+            <Earth size={25} />
+          </button>
+        ) : (
+          <button
+            className="mic"
+            aria-label={rec ? "结束并发送语音" : "开始用英语说话"}
+            onClick={mic}
+            title={
+              rec
+                ? "再点一次发送"
+                : service?.allowAudio
+                  ? "点一次录音，再点一次发送，AI 服务可能收到原声"
+                  : service?.localSpeech
+                    ? "本机短句识别"
+                    : "语音创作未开启"
+            }
+            disabled={armed}
+          >
+            {rec ? (
+              <Square fill="currentColor" size={18} />
+            ) : armed ? (
+              <LoaderCircle className="spin" />
+            ) : (
+              <Mic size={25} />
+            )}
+          </button>
+        )}
         {rec ? (
           <>
             <div className="meter" ref={level}>
@@ -331,7 +346,7 @@ export function Composer({ g }: { g: Game }) {
             <textarea
               rows={1}
               ref={ref}
-              aria-label="创造指令或问题"
+              aria-label={lite ? "英语指令" : "创造指令或问题"}
               value={g.draft}
               onChange={(e) => g.draftText(e.currentTarget.value)}
               onKeyDown={(e) => {
@@ -341,47 +356,51 @@ export function Composer({ g }: { g: Game }) {
                 }
               }}
               placeholder={
-                reply
-                  ? "用英语回复…"
-                  : g.active
-                    ? "继续说，下一个想法是…"
-                    : name
-                      ? "对 " + name + " 说…"
-                      : offline
-                        ? "试试 Make it rain."
-                        : "用英语创造，或问咕叽…"
+                lite
+                  ? "试试 Make it rain."
+                  : reply
+                    ? "用英语回复…"
+                    : g.active
+                      ? "继续说，下一个想法是…"
+                      : name
+                        ? "对 " + name + " 说…"
+                        : offline
+                          ? "试试 Make it rain."
+                          : "用英语创造，或问咕叽…"
               }
             />
             <button
-              className="open-helper"
-              aria-label="英语助手"
-              title="找说法、翻译、复习词组"
+              className={lite ? "open-helper command-list" : "open-helper"}
+              aria-label={lite ? "英语指令示例" : "英语助手"}
+              title={lite ? "看看能用的英语指令" : "找说法、翻译、复习词组"}
               onClick={() => g.panel(g.tab === "english" ? undefined : "english")}
               aria-pressed={g.tab === "english"}
             >
               <BookOpen size={17} />
-              <span>英语助手</span>
+              <span>{lite ? "指令" : "英语助手"}</span>
             </button>
-            <Btn
-              icon={Sparkles}
-              off={!!reply}
-              label={
-                offline
-                  ? "本机模式 · 未配置 AI"
-                  : reply
-                    ? "回复将直接交给 AI"
-                    : direct
-                      ? "已指定 AI · 点击恢复自动"
-                      : "这一次直接交给 AI"
-              }
-              cls="force"
-              pressed={direct || !!reply}
-              fire={() => {
-                if (offline) return g.toast("本机模式。按 README 配置 AI 后即可自由创作。");
-                force(!direct);
-                g.toast(direct ? "已恢复自动选择" : "下一句直接交给 AI，不匹配本地快捷指令。");
-              }}
-            />
+            {!lite && (
+              <Btn
+                icon={Sparkles}
+                off={!!reply}
+                label={
+                  offline
+                    ? "本机模式 · 未配置 AI"
+                    : reply
+                      ? "回复将直接交给 AI"
+                      : direct
+                        ? "已指定 AI · 点击恢复自动"
+                        : "这一次直接交给 AI"
+                }
+                cls="force"
+                pressed={direct || !!reply}
+                fire={() => {
+                  if (offline) return g.toast("本机模式。按 README 配置 AI 后即可自由创作。");
+                  force(!direct);
+                  g.toast(direct ? "已恢复自动选择" : "下一句直接交给 AI，不匹配本地快捷指令。");
+                }}
+              />
+            )}
             <button
               className="send"
               title="发送"

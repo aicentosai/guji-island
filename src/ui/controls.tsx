@@ -1,3 +1,4 @@
+import { lite } from "../edition";
 import {
   type LucideIcon,
   MoveVertical,
@@ -32,6 +33,7 @@ import { type Game, type Tab } from "../engine/game";
 import { lift, MAX_LIFT } from "../engine/position";
 import { clock, dayNo, isNight, one, skies, sky, movable, cap } from "../engine/types";
 export const labels: Record<Tab, string> = {
+  map: "世界地图",
   objects: "岛上万物",
   laws: "世界法典",
   events: "世界足迹",
@@ -42,7 +44,7 @@ export const labels: Record<Tab, string> = {
   worlds: "我的世界",
   sky: "时间与天气",
   help: "游玩指南",
-  english: "英语助手",
+  english: lite ? "英语指令" : "英语助手",
   trace: "事件的来龙去脉",
 };
 export function Btn({
@@ -106,7 +108,7 @@ export function Scene({ g }: { g: Game }) {
         catalog: () => g.library,
         selected: () => g.selected,
         highlight: () => g.highlighted?.id,
-        speed: () => (g.repair.running || g.dragging ? 0 : g.speed),
+        speed: () => (g.tab === "map" || g.repair.running || g.dragging ? 0 : g.speed),
         allowDrag: () => !g.moving && !g.recording && !g.switching && !g.repair.issue,
         onDrag: g.dragState,
         onDrop: g.place,

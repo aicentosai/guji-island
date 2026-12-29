@@ -1,4 +1,7 @@
 import "./ui/theme.css";
+import { lite } from "./edition";
+import { Commands, LocalHistory, LiteHelp } from "./ui/Lite";
+import { WorldMap } from "./ui/WorldMap";
 import { ArrowLeft, ChevronRight, Pause, Scan, Sunrise } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
@@ -23,10 +26,10 @@ import { Climate } from "./ui/Weather";
 import { Time, Worlds } from "./ui/Worlds";
 installLayoutMode();
 const g = new Game();
-const Film = lazy(() => import("./ui/Film"));
+const Film = lite ? null : lazy(() => import("./ui/Film"));
 const panels = {
   objects: Atlas,
-  english: English,
+  english: lite ? Commands : English,
   laws: Laws,
   events: Events,
   trace: TracePanel,
@@ -34,11 +37,11 @@ const panels = {
   timeline: Time,
   worlds: Worlds,
   sky: Climate,
-  log: Chat,
-  help: Help,
+  log: lite ? LocalHistory : Chat,
+  help: lite ? LiteHelp : Help,
   species: Species,
 };
-function Panel({ tab }: { tab: Tab }) {
+function Panel({ tab }: { tab: Exclude<Tab, "map"> }) {
   const Body = panels[tab];
   const pane = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -106,7 +109,7 @@ function App() {
   useSyncExternalStore(g.subscribe, g.value);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (g.repair.issue || g.reel || g.active?.removal) return;
+      if (g.tab === "map" || g.repair.issue || g.reel || g.active?.removal) return;
       if (g.dragging) {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -162,7 +165,7 @@ function App() {
   return (
     <main
       className={
-        (g.tab ? "inspecting " : "") +
+        (g.tab && g.tab !== "map" ? "inspecting " : "") +
         (isNight(g.w.minute) ? "night " : "") +
         (g.moving ? "placing " : "") +
         (g.dragging ? "dragging " : "") +
@@ -201,14 +204,16 @@ function App() {
           />
         )}
       </div>
-      {g.repair.issue && <Repair g={g} />}
+      {!lite && g.repair.issue && <Repair g={g} />}
       {g.active?.removal && <ConfirmRemoval job={g.active} />}
-      {g.reel && (
+      {Film && g.reel && (
         <Suspense fallback={<div className="toast">正在打开回放…</div>}>
           <Film g={g} line={g.reel} />
         </Suspense>
       )}
-      {g.tab && !g.hidden && <Panel key={g.tab} tab={g.tab} />}
+      {g.tab &&
+        !g.hidden &&
+        (g.tab === "map" ? lite && <WorldMap g={g} /> : <Panel key={g.tab} tab={g.tab} />)}
     </main>
   );
 }

@@ -1,0 +1,10 @@
+{
+  "name": "guji-island",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist-lite",
+    "not_found_handling": "none"
+  }
+}

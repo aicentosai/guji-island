@@ -1,0 +1,113 @@
+import { ArrowRight, BookOpen, ExternalLink, Shapes } from "lucide-react";
+import type { Game } from "../engine/game";
+import { stamp } from "../engine/types";
+import { gotoInput, section } from "./Atlas";
+
+const commands = [
+  ["Add a sky whale.", "让星空鲸游到岛上空"],
+  ["Add an elephant.", "请一只小象上岛"],
+  ["Make it rain.", "下一场雨"],
+  ["Make it sunny.", "让天放晴"],
+  ["Make it night.", "看看岛上的夜晚"],
+  ["Next day.", "推演到明天早上"],
+];
+
+export function Commands({ g }: { g: Game }) {
+  return (
+    <>
+      <p>点一句填入输入框，按回车或点箭头执行。也可以把物种换成造物库里的英文名。</p>
+      {commands.map(([en, cn]) => (
+        <button key={en} className="row" onClick={() => gotoInput(g, en)}>
+          <div>
+            <b lang="en">{en}</b>
+            <small>{cn}</small>
+          </div>
+          <ArrowRight size={16} />
+        </button>
+      ))}
+      {section("先选中岛上的物体")}
+      <p>
+        输入 <em>Make it bigger.</em> 放大它，或用 <em>Make it blue.</em> 把它变成蓝色。
+      </p>
+      <button className="action wide" onClick={() => g.panel("species")}>
+        <Shapes size={17} />
+        打开造物库
+      </button>
+      <button className="link" onClick={() => g.panel("help")}>
+        轻量版游玩指南
+      </button>
+    </>
+  );
+}
+
+export function LocalHistory({ g }: { g: Game }) {
+  return (
+    <>
+      <button className="action wide" onClick={() => g.panel("english")}>
+        <BookOpen size={17} />
+        试试英语指令
+      </button>
+      {section("最近对话")}
+      {!g.w.archive.length && (
+        <p>
+          试试输入 <em>Make it rain.</em>，看看谁会先跑去躲雨。
+        </p>
+      )}
+      {g.w.archive
+        .slice()
+        .reverse()
+        .map((line, i) => (
+          <article className="paper" key={i}>
+            <small>{stamp(line.time)}</small>
+            <div lang="en">
+              <b>{line.request}</b>
+            </div>
+            <p lang="en">{line.answer}</p>
+            {line.cn && <span>{line.cn}</span>}
+          </article>
+        ))}
+      <button className="link" onClick={() => g.panel("events", true)}>
+        查看操作记录 <ArrowRight size={15} />
+      </button>
+    </>
+  );
+}
+
+export function LiteHelp({ g }: { g: Game }) {
+  return (
+    <>
+      <h2>咕叽岛 · 轻量版</h2>
+      <p>
+        输入 <em>Add a sky whale.</em>，让一只星空鲸游到你的小岛上空。
+      </p>
+      <button className="action wide" onClick={() => g.panel("english")}>
+        看看英语指令 <ArrowRight size={16} />
+      </button>
+      {section("让岛上热闹起来")}
+      <p>
+        打开「万物 →
+        从造物库添加」，在「组合」中选「小象晚安」。点时钟切到夜晚，看看小象会去哪里。你可以在「法则」暂停或移除这条规则。
+      </p>
+      <p>
+        拖空白处旋转，滚轮或双指缩放。拖动物体可以移动它，选中后拖名字旁的箭头调高度。「时光」可以从过去的时刻分出新世界。
+      </p>
+      {section("世界保存在这里")}
+      <p>
+        点左上角创建、切换或导出世界。存档只在这个网址的当前浏览器中，隐私模式退出、清除网站数据或浏览器回收空间都可能导致丢失。请定期导出备份。
+      </p>
+      <button className="action wide" onClick={() => g.panel("worlds")}>
+        我的世界 <ArrowRight size={16} />
+      </button>
+      {section("更多玩法")}
+      <p>轻量版支持内置指令和造物组合。想用语音、AI 自由创作或录制回放，可以在电脑上安装开源完整版。</p>
+      <a
+        className="link"
+        href="https://github.com/mu-2025/guji-island"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        查看源码与安装说明 <ExternalLink size={14} />
+      </a>
+    </>
+  );
+}

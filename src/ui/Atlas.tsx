@@ -1,3 +1,4 @@
+import { lite } from "../edition";
 import {
   ArrowLeft,
   ArrowRight,
@@ -213,7 +214,9 @@ export function Atlas({ g }: { g: Game }) {
           <Card key={e.id} g={g} e={e} />
         ))}
       </div>
-      {!ordered.length && <p className="quiet">还没找到。你可以用英语创造它。</p>}
+      {!ordered.length && (
+        <p className="quiet">{lite ? "还没找到，去造物库看看吧。" : "还没找到。你可以用英语创造它。"}</p>
+      )}
     </>
   );
 }
@@ -410,12 +413,12 @@ export function Detail({ g }: { g: Game }) {
           ))}
         </div>
       </div>
-      <button className="action wide" onClick={() => gotoInput(g, "")}>
+      <button className="action wide" onClick={() => gotoInput(g, lite ? "Make it bigger." : "")}>
         <AudioLines size={17} />
-        选中它，继续用英语描述
+        {lite ? "试试让它变大" : "选中它，继续用英语描述"}
         <ArrowRight size={16} />
       </button>
-      {s.source && (
+      {!lite && s.source && (
         <button className="link repair-detail" onClick={() => g.repair.target("art", e.id)}>
           <Wrench size={14} />
           造型或动画效果不对？

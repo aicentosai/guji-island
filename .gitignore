@@ -48,3 +48,8 @@ __pycache__/
 .DS_Store
 .idea/
 .vscode/
+
+# Cloudflare static build and local Wrangler state
+dist-lite/
+.wrangler/
+.dev.vars*

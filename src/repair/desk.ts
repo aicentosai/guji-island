@@ -1,3 +1,4 @@
+import { lite } from "../edition";
 import { notice } from "./explain";
 import type { Game } from "../engine/game";
 import { hash, one, visual, type Law, type World } from "../engine/types";
@@ -188,6 +189,7 @@ export class RepairDesk {
     return !this.g.w.laws.some((l) => l.id === i.id);
   }
   start = async () => {
+    if (lite) return;
     const issue = this.issue,
       g = this.g;
     if (

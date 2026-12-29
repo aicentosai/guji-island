@@ -34,6 +34,7 @@ import {
 export type { Task } from "./queue";
 
 export type Tab =
+  | "map"
   | "objects"
   | "laws"
   | "events"
@@ -546,6 +547,7 @@ export class Game {
     if (
       this.status !== "ready" ||
       document.hidden ||
+      this.tab === "map" ||
       !this.speed ||
       this.switching ||
       this.busy ||

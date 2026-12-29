@@ -1,3 +1,4 @@
+import { lite } from "../edition";
 import {
   BookMarked,
   Check,
@@ -7,6 +8,7 @@ import {
   HelpCircle,
   History,
   Leaf,
+  MapPinned,
   Plus,
   Sparkles,
 } from "lucide-react";
@@ -181,7 +183,16 @@ export function Worlds({ g }: { g: Game }) {
           改名
         </button>
       </div>
-      <VoicePrivacy g={g} />
+      {lite ? (
+        <>
+          <button className="map-link wide" onClick={() => g.panel("map")}>
+            <MapPinned size={20} /> 世界地图 <small>即将开放</small> <Chevron />
+          </button>
+          <p>世界只保存在当前浏览器。换设备、换网址或清除网站数据前，请逐个导出想保留的世界。</p>
+        </>
+      ) : (
+        <VoicePrivacy g={g} />
+      )}
       {section("新世界")}
       <input
         className="field"

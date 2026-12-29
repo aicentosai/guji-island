@@ -1,3 +1,4 @@
+import { lite } from "../edition";
 import { LoaderCircle, Play, Square, Turtle, Volume2 } from "lucide-react";
 import { pickVoice, readAloud, useReader, type Tone } from "../bridge/reader";
 import type { Game } from "../engine/game";
@@ -15,6 +16,7 @@ export function Listen({
   children?: string;
 }) {
   const info = useReader();
+  if (lite) return null;
   const active = info.text === text && info.slow === slow && info.phase !== "idle";
   const title = active ? "停止朗读" : label || (slow ? "慢速朗读" : "朗读");
   const Icon = active ? (info.phase === "loading" ? LoaderCircle : Square) : slow ? Turtle : Volume2;

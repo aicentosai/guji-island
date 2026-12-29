@@ -1,3 +1,4 @@
+import { lite } from "../edition";
 import { coaching, english } from "../engine/english";
 import type { World, Library, Coaching, Chunk, Work } from "../engine/types";
 import { clock, one, sky } from "../engine/types";
@@ -11,6 +12,7 @@ async function ask(
   context: string,
   signal: AbortSignal,
 ) {
+  if (lite) throw Error("轻量版不连接本机服务。");
   const res = await fetch("/english", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Genesis": "world-v1" },

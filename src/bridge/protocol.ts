@@ -1,3 +1,4 @@
+import { lite } from "../edition";
 import { coaching } from "../engine/english";
 import { clean } from "../engine/changes";
 import { capacity, native } from "../engine/library";
@@ -249,6 +250,7 @@ export async function requestRaw(
   repair?: Record<string, unknown>,
   replyTo?: ReplyTo,
 ) {
+  if (lite) throw Error("轻量版不连接 AI 服务。");
   const query = replyTo ? [replyTo.original, replyTo.answer, text].join(" ") : text;
   const scene = context(w, lib, selected, repair ? String(repair.original) : query, recipes);
   if (repair) {
@@ -313,7 +315,7 @@ export async function requestRaw(
   return full;
 }
 export async function hear(audio: string, signal: AbortSignal) {
-  if (!audio || audio.length > 512000) return "";
+  if (lite || !audio || audio.length > 512000) return "";
   try {
     const body = Uint8Array.from(atob(audio), (x) => x.charCodeAt(0));
     const res = await fetch("/voice", {

@@ -1,3 +1,4 @@
+import { lite } from "../edition";
 import { useSyncExternalStore } from "react";
 import { getVoice } from "../engine/storage";
 import { profileId } from "../engine/storage";
@@ -62,6 +63,7 @@ async function synth(line: string, slow: boolean, ctx: AudioContext, signal: Abo
   const id = JSON.stringify([line, tone, slow]);
   const cached = history.get(id);
   if (cached) return cached;
+  if (lite) throw Error("轻量版不连接本机服务。");
   const res = await fetch("/speak", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Genesis": "world-v1" },

@@ -1,8 +1,10 @@
+import { lite } from "../edition";
 import { cap, dice } from "../engine/types";
 import type { timing } from "./path";
 export type Cadence = { raw: Float32Array; duration: number; starts: number[]; words: string[] };
 export const HZ = 48000;
 export async function narrate(text: string, voice: string, signal: AbortSignal): Promise<Cadence> {
+  if (lite) throw Error("轻量版不连接本机服务。");
   const speaker = new OfflineAudioContext(1, 1, HZ);
   const response = await fetch("/speak", {
     method: "POST",

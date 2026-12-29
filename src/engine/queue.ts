@@ -1,3 +1,4 @@
+import { lite } from "../edition";
 import { dropDrafts, preloadArt } from "../art/figures";
 import { prepare } from "./revisions";
 import { designs, installDesigns } from "../collection";
@@ -75,6 +76,7 @@ export class CreationQueue {
     text = text.trim();
     if (!text && !audio) return;
     if (!work && !audio && hasChinese(text)) {
+      if (lite) return this.game.toast("试试英文短句，点「指令」可以选例句。");
       this.game.translate(text);
       return;
     }
@@ -220,6 +222,11 @@ export class CreationQueue {
       const snapshot = structuredClone(this.game.w);
       const modeling = !work || typeof work === "string";
       if (!work || typeof work === "string") {
+        if (lite) {
+          if (!this.game.draft) this.game.draftText(j.text);
+          this.game.toast("轻量版还不认识这句话。点「指令」看看可以怎么玩。");
+          return;
+        }
         this.game.retain(j.text || j.heard || "", j.replyTo);
         source = snapshot;
         const marks: [number, number][] = [];
