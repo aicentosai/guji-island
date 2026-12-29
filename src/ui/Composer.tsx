@@ -37,7 +37,7 @@ function Answers({ g }: { g: Game }) {
     <div className="answer shell">
       <button
         onClick={() => g.select("guji", true)}
-        title="找到咕叽"
+        data-tip="找到咕叽"
         aria-label="找到咕叽"
         className="portrait"
       >
@@ -46,7 +46,7 @@ function Answers({ g }: { g: Game }) {
       <button
         className="lines"
         onClick={open}
-        title={g.reportKey ? "查看一夜变化" : w.no ? "查看原因" : "查看对话"}
+        data-tip={g.reportKey ? "查看一夜变化" : w.no ? "查看原因" : "查看对话"}
       >
         <strong lang="en">{w.en}</strong>
         {g.cn && <span>{w.cn}</span>}
@@ -60,7 +60,7 @@ function Answers({ g }: { g: Game }) {
       ) : (
         !lite &&
         review && (
-          <button className="compare" type="button" title="对照本次表达" onClick={g.review}>
+          <button className="compare" type="button" data-tip="对照本次表达" onClick={g.review}>
             <BookOpen size={14} />
             对照
           </button>
@@ -69,7 +69,7 @@ function Answers({ g }: { g: Game }) {
       <Listen g={g} label="听咕叽说" text={w.en} />
       <Btn
         icon={Languages}
-        label="显示中文"
+        label={g.cn ? "隐藏中文" : "显示中文"}
         fire={g.toggleChinese}
         pressed={g.cn}
         size={17}
@@ -86,7 +86,7 @@ function JobLine({ g, j }: { g: Game; j: Task }) {
   return (
     <div className="jobs shell">
       <LoaderCircle size={18} className="spin" />
-      <button className="dots-text" title="查看创作队列" onClick={() => g.panel("log")}>
+      <button className="dots-text" data-tip="查看创作队列" onClick={() => g.panel("log")}>
         <b>
           {j.label} · {s} 秒{g.queue.length ? " · 等待 " + g.queue.length : ""}
         </b>
@@ -120,14 +120,16 @@ export function Composer({ g }: { g: Game }) {
     return () => controller.abort();
   }, []);
   const offline = lite || service?.provider === "off";
-  const rec = seconds >= 0,
+  const rec = lite ? g.recording : seconds >= 0,
     level = useRef<HTMLDivElement>(null),
     alive = useRef(true),
     rootId = useRef(g.book.id);
   const send = () => {
     if (g.draft.trim()) {
       if (g.recording) return;
-      g.enqueue(g.draft, undefined, direct, undefined, g.replyTo, lite ? connection?.id : undefined);
+      g.enqueue(g.draft, undefined, direct, undefined, g.replyTo, {
+        connectionId: lite ? connection?.id : undefined,
+      });
       force(false);
     }
   };
@@ -149,22 +151,34 @@ export function Composer({ g }: { g: Game }) {
   };
   useEffect(() => {
     const id = window.setInterval(() => {
-      if (audio.current) setSeconds((s) => s + 1);
+      if (audio.current) setSeconds((s) => Math.min(120, s + 1));
     }, 1000);
     const pause = () => {
       if (document.hidden) stop(false);
     };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && audio.current) {
+        event.stopPropagation();
+        stop(false);
+      }
+    };
     document.addEventListener("visibilitychange", pause);
+    document.addEventListener("keydown", escape, true);
     return () => {
       alive.current = false;
       clearInterval(id);
       document.removeEventListener("visibilitychange", pause);
+      document.removeEventListener("keydown", escape, true);
       audio.current?.();
       g.recording = false;
     };
   }, []);
   useEffect(() => {
-    if (seconds >= 120) stop();
+    if (seconds === 120 && audio.current) {
+      // Release the microphone at the limit. Only a tap can submit the clip.
+      const clip = audio.current();
+      audio.current = () => clip;
+    }
   }, [seconds]);
   useEffect(() => {
     if (g.book.id !== rootId.current) {
@@ -300,20 +314,24 @@ export function Composer({ g }: { g: Game }) {
         ) : (
           <button
             className="mic"
-            aria-label={rec ? "结束并发送语音" : "开始用英语说话"}
+            aria-label={seconds === 120 ? "发送语音" : rec ? "结束并发送语音" : "开始用英语说话"}
             onClick={mic}
-            title={
-              rec
-                ? "再点一次发送"
-                : service?.allowAudio
-                  ? "点一次录音，再点一次发送，AI 服务可能收到原声"
-                  : service?.localSpeech
-                    ? "本机短句识别"
-                    : "语音创作未开启"
+            data-tip={
+              seconds === 120
+                ? "发送语音"
+                : rec
+                  ? "结束并发送"
+                  : service?.allowAudio
+                    ? "录音，原声可能发送给 AI"
+                    : service?.localSpeech
+                      ? "本机短句识别"
+                      : "语音创作未开启"
             }
             disabled={armed}
           >
-            {rec ? (
+            {seconds === 120 ? (
+              <ArrowUp size={21} />
+            ) : rec ? (
               <Square fill="currentColor" size={18} />
             ) : armed ? (
               <LoaderCircle className="spin" />
@@ -323,23 +341,24 @@ export function Composer({ g }: { g: Game }) {
           </button>
         )}
         {rec ? (
-          <>
-            <div className="meter" ref={level}>
-              {Array.from({ length: 19 }, (_, i) => (
-                <i key={i} style={{ "--k": Math.sin(17 * i) * 0.47 + 0.51 } as any} />
-              ))}
-            </div>
-            <b className="seconds">
-              <span>{service?.allowAudio ? "可发给 AI" : "本机识别"}</span>
-              {seconds}s / 120s
-            </b>
-            <Btn icon={X} label="放弃录音" fire={() => stop(false)} />
-          </>
+          !lite && (
+            <>
+              <Btn icon={X} label="放弃录音" cls="voice-cancel" size={18} fire={() => stop(false)} />
+              <div className="meter" ref={level} aria-hidden="true">
+                {Array.from({ length: 19 }, (_, i) => (
+                  <i key={i} style={{ "--k": Math.sin(17 * i) * 0.47 + 0.51 } as any} />
+                ))}
+              </div>
+              <b className="seconds">
+                <span>{service?.allowAudio ? "可发给 AI" : "本机识别"}</span>
+                {seconds === 120 ? "已达上限" : seconds + "s / 120s"}
+              </b>
+            </>
+          )
         ) : (
           <>
             <textarea
               rows={1}
-              readOnly={lite && g.recording}
               ref={ref}
               aria-label={lite ? "英语指令" : "创造指令或问题"}
               value={g.draft}
@@ -352,13 +371,11 @@ export function Composer({ g }: { g: Game }) {
               }}
               placeholder={
                 lite
-                  ? g.recording
-                    ? "正在听英语…"
-                    : reply
-                      ? "回复咕叽…"
-                      : connection
-                        ? "用英语创造…"
-                        : "试试 Make it rain."
+                  ? reply
+                    ? "回复咕叽…"
+                    : connection
+                      ? "用英语创造…"
+                      : "试试 Make it rain."
                   : reply
                     ? "用英语回复…"
                     : g.active
@@ -373,7 +390,7 @@ export function Composer({ g }: { g: Game }) {
             <button
               className={lite ? "open-helper command-list" : "open-helper"}
               aria-label={lite ? "英语指令示例" : "英语助手"}
-              title={lite ? "看看能用的英语指令" : "找说法、翻译、复习词组"}
+              data-tip={lite ? "英语指令示例" : "英语助手"}
               onClick={() => g.panel(g.tab === "english" ? undefined : "english")}
               aria-pressed={g.tab === "english"}
             >
@@ -392,8 +409,8 @@ export function Composer({ g }: { g: Game }) {
                     : reply
                       ? "回复将直接交给 AI"
                       : direct
-                        ? "已指定 AI · 点击恢复自动"
-                        : "这一次直接交给 AI"
+                        ? "恢复自动选择"
+                        : "直接使用 AI"
                 }
                 cls="force"
                 pressed={direct || !!reply}
@@ -406,7 +423,7 @@ export function Composer({ g }: { g: Game }) {
             )}
             <button
               className="send"
-              title="发送"
+              data-tip="发送"
               aria-label="发送"
               disabled={!g.draft.trim() || g.recording}
               onClick={send}

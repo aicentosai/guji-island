@@ -386,12 +386,6 @@
   color: var(--teal);
   margin-bottom: 14px;
 }
-.world-links {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin: 16px 0 8px;
-}
 .ai-config {
   color: var(--teal);
   width: 34px;
@@ -402,9 +396,6 @@
 }
 .ai-config.connected svg {
   fill: #ffcc69;
-}
-.compose .mic[aria-pressed="true"] {
-  background: #da492c;
 }
 html[data-layout="portrait"] .home-hero {
   display: flex;
