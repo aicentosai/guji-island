@@ -1,5 +1,7 @@
 # 咕叽岛轻量版
 
+[在线试玩咕叽岛](https://island.musama.tech/) · 官方轻量版的分享链接和发布验收统一使用 `https://island.musama.tech/`。
+
 轻量版和本机完整版共用世界引擎、造物库、法则沙箱及存档格式。用同一份源码构建两个版本，分别部署。
 
 | | 轻量版 | 本机完整版 |
@@ -32,7 +34,7 @@ npx wrangler@4 dev --local --ip 127.0.0.1 --port 8787
 AI 默认关闭。可以从首页「AI 配置」、游戏输入框旁的星光或「我的世界」打开设置。
 
 1. 填写可信的兼容 OpenAI Chat Completions 的 HTTPS 地址、模型 ID 和所需的 Bearer 密钥。可填以 `/v1` 结尾的地址，也可填完整的 `/chat/completions` 地址。服务需支持非流式文本回答和游戏的造物协议。
-2. 由浏览器直接请求该地址。服务商需要[允许站点跨域访问](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)，包括 POST、Content-Type、Authorization 和相应的预检请求。请求不携带站点 Cookie，不跟随重定向。不要在地址中填写密钥。不要在共享设备或不可信站点输入密钥。建议用限额、可撤销的临时密钥。
+2. 由浏览器直接请求该地址。服务商需要[允许站点跨域访问](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)，包括 POST、Content-Type、Authorization 和相应的预检请求。请求不携带站点 Cookie，不跟随重定向。如果服务商按来源设置白名单，官方站点的来源是 `https://island.musama.tech`。不要在地址中填写密钥。不要在共享设备或不可信站点输入密钥。建议用限额、可撤销的临时密钥。
 3. 了解发送范围后勾选同意，点击「启用 AI」。启用时不发测试请求，首次创作才知道接口是否可用。优先执行内置指令。其余英语输入和主动回复会连同当前场景、对象、法则、相关造型代码和所引用的对话一起发给所填服务，可能被留存和计费。未使用的造物、其他世界、完整历史、录音和备份文件不会作为上下文发送。
 4. 「关闭 AI 并清除配置」可断开。页面内存中的地址、模型和密钥不写入游戏存档，刷新或关闭页面即清除。对话和造物结果仍会随世界保存在本机，导出备份可能包含这些内容。
 
@@ -40,7 +42,7 @@ AI 默认关闭。可以从首页「AI 配置」、游戏输入框旁的星光�
 
 ## 发布到 Cloudflare
 
-[Wrangler 配置](../wrangler.jsonc) 只选择 `dist-lite/`，使用 [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/get-started/) 提供静态文件。没有后端入口、数据库绑定或自定义域名配置。不要上传整个源码目录或本机服务配置。构建后运行预检。
+[Wrangler 配置](../wrangler.jsonc) 只选择 `dist-lite/`，使用 [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/get-started/) 提供静态文件。官方站点的[自定义域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) 在 Cloudflare 控制台绑定到 `guji-island`，仓库配置不写入该绑定。不要上传整个源码目录或本机服务配置。构建后运行预检。
 
 ```sh
 npx wrangler@4 deploy --dry-run
@@ -54,13 +56,20 @@ npx wrangler@4 whoami
 npx wrangler@4 deploy
 ```
 
-使用命令输出的 HTTPS 地址访问。后续发布前重新构建和预检。推送 Git 提交不会自动发布，也不需要将 Cloudflare 登录信息写入仓库。
+每次发布前重新构建和预检。官方版本发布后，在 [island.musama.tech](https://island.musama.tech/) 确认首页、进入小岛和刷新读档正常。自行托管时使用自己的 HTTPS 地址。推送 Git 提交不会自动发布，也不需要将 Cloudflare 登录信息写入仓库。
 
 ## 存档和域名
 
 - 无需账户。每个浏览器档案可以有多个世界。同一档案里的使用者共享这个站点的世界和造物库。显示偏好等少量设置留在浏览器本地。
 - 清理网站数据、浏览器回收存储空间或退出隐私窗口都可能导致存档丢失。定期从「我的世界」逐个导出。导出文件可能包含对话和个人造物，请私下保管。
-- 建议推广前确定[正式域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)。换域名后浏览器不共享原来的 IndexedDB。迁移时先保留旧入口，玩家在旧网址导出，在新网址「我的世界 → 导入副本」，核对成功后再考虑停用旧入口。直接重定向会让玩家无法在原网址导出。
+
+以前在 `workers.dev` 玩过？新域名无法直接读取旧域名的 IndexedDB。请保留旧站点数据，按以下步骤迁移。
+
+1. 用原来的浏览器和用户档案打开[旧站点](https://guji-island.422920870.workers.dev/)。
+2. 进入小岛，点左上角「我的世界」，切换到想保留的世界，点「导出」。多个世界请分别导出。
+3. 打开[官方轻量版](https://island.musama.tech/)，进入小岛，在「我的世界」选择「导入副本」，逐个导入并核对。
+
+迁移期间请保留旧站点的访问入口，避免强制跳转导致玩家无法导出。
 
 ## 世界地图
 
