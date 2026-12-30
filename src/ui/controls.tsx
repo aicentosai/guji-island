@@ -48,7 +48,7 @@ export const labels: Record<Tab, string> = {
   worlds: "我的世界",
   sky: "时间与天气",
   help: "游玩指南",
-  english: lite ? "英语指令" : "英语助手",
+  english: "英语助手",
   trace: "事件的来龙去脉",
 };
 export function Btn({
@@ -130,6 +130,8 @@ export function Scene({ g, editing }: { g: Game; editing: boolean }) {
           g.toast("画面持续卡顿。你可以继续创造，或在「万物」里移除不需要的造物。");
           return true;
         },
+        quality: () => g.quality,
+        onQuality: g.qualityAdapted,
         catalog: () => g.library,
         selected: () => g.selected,
         highlight: () => g.highlighted?.id,
