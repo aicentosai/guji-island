@@ -105,6 +105,9 @@
 .action.wide {
   width: 100%;
 }
+.field + .action.wide {
+  margin-top: 10px;
+}
 .action small,
 .action .chevron {
   color: #e2f4e9;
