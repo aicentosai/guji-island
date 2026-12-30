@@ -23,6 +23,7 @@ const original = globalThis.fetch;
 try {
   const {
     configure,
+    listModels,
     disconnect,
     permitted,
     restoreConnection,
@@ -53,6 +54,14 @@ try {
   globalThis.fetch = async (url, options) => {
     calls++;
     body = { url, options };
+    if (url.startsWith("https://denied.invalid/")) return new Response(null, { status: 401 });
+    if (url.startsWith("https://unsupported.invalid/"))
+      return new Response(null, { status: 404 });
+    if (url.startsWith("https://broken.invalid/")) return Response.json({ data: [] });
+    if (url.endsWith("/models"))
+      return Response.json({
+        data: [{ id: "zeta" }, { id: "alpha" }, { id: "alpha" }, { id: "" }, {}],
+      });
     if (url === "https://api.anthropic.com/v1/messages")
       return Response.json({
         stop_reason: "end_turn",
@@ -118,6 +127,43 @@ try {
     assert.doesNotMatch(body.options.body, /fake-key-/);
   }
   await disconnect();
+  assert.deepEqual(await listModels("https://example.invalid/v1", "test-only-value"), [
+    "alpha",
+    "zeta",
+  ]);
+  assert.equal(body.url, "https://example.invalid/v1/models");
+  assert.equal(body.options.method, "GET");
+  assert.equal(body.options.credentials, "omit");
+  assert.equal(body.options.redirect, "error");
+  assert.equal(body.options.headers.Authorization, "Bearer test-only-value");
+  assert.deepEqual(
+    await listModels("https://example.invalid/v1/chat/completions", ""),
+    ["alpha", "zeta"],
+  );
+  assert.equal(body.url, "https://example.invalid/v1/models");
+  assert.equal(body.options.headers.Authorization, undefined);
+  // The list address follows the filled URL: /v1/models beside /v1, /models
+  // beside a bare /chat/completions, and either form may be pasted directly.
+  assert.deepEqual(await listModels("https://example.invalid/v1/models", ""), ["alpha", "zeta"]);
+  assert.equal(body.url, "https://example.invalid/v1/models");
+  assert.deepEqual(await listModels("https://example.invalid/chat/completions", ""), [
+    "alpha",
+    "zeta",
+  ]);
+  assert.equal(body.url, "https://example.invalid/models");
+  assert.deepEqual(await listModels("https://example.invalid/models", ""), ["alpha", "zeta"]);
+  assert.equal(body.url, "https://example.invalid/models");
+  assert.deepEqual(await listModels("https://api.anthropic.com/v1/messages", "fake-key"), [
+    "alpha",
+    "zeta",
+  ]);
+  assert.equal(body.url, "https://api.anthropic.com/v1/models");
+  assert.equal(body.options.headers["x-api-key"], "fake-key");
+  assert.equal(body.options.headers.Authorization, undefined);
+  await assert.rejects(listModels("https://denied.invalid/v1", "fake-key"), /授权失败/);
+  await assert.rejects(listModels("https://unsupported.invalid/v1", ""), /不支持获取模型列表/);
+  await assert.rejects(listModels("https://broken.invalid/v1", ""), /没有返回可用模型/);
+  await assert.rejects(listModels("http://example.invalid/v1", ""));
   // Simulate a new page from the same profile. Restoring must never contact a provider.
   const before = calls;
   const id = providers.length + 3;

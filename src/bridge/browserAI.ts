@@ -20,7 +20,7 @@ function subscribe(fn: () => void) {
 export function useConnection() {
   return useSyncExternalStore(subscribe, () => connection);
 }
-function validate(address: string, model: string, key: string): Credentials {
+function validateEndpoint(address: string): string {
   let url: URL;
   try {
     url = new URL(address.trim());
@@ -38,14 +38,25 @@ function validate(address: string, model: string, key: string): Credentials {
   url.pathname = url.pathname.replace(/\/+$/, "");
   if (url.pathname === "/") url.pathname = "/v1";
   if (url.href !== claude.endpoint && !url.pathname.endsWith("/chat/completions")) {
-    if (!url.pathname.endsWith("/v1"))
-      throw Error("请填写以 /v1 或 /chat/completions 结尾的地址。");
-    url.pathname += "/chat/completions";
+    // Accept a pasted model-list address too: /v1/models and /models both map
+    // back to the chat endpoint beside them, and listModels derives the same
+    // /models address from whichever form was filled in.
+    if (url.pathname.endsWith("/models"))
+      url.pathname = url.pathname.replace(/\/models$/, "/chat/completions");
+    else if (url.pathname.endsWith("/v1")) url.pathname += "/chat/completions";
+    else throw Error("请填写以 /v1、/chat/completions 或 /models 结尾的地址。");
   }
-  if (!model.trim() || model.length > 160) throw Error("请填写服务商给出的模型 ID。");
+  return url.href;
+}
+function validateKey(key: string): string {
   if (key.length > 4096 || (key.trim() && !/^[!-~]+$/.test(key.trim())))
     throw Error("密钥中不能含空格、换行或中文。");
-  return { endpoint: url.href, model: model.trim(), key: key.trim() };
+  return key.trim();
+}
+function validate(address: string, model: string, key: string): Credentials {
+  const endpoint = validateEndpoint(address);
+  if (!model.trim() || model.length > 160) throw Error("请填写服务商给出的模型 ID。");
+  return { endpoint, model: model.trim(), key: validateKey(key) };
 }
 
 type Profile = Credentials & { uid: string; remembered: boolean };
@@ -171,6 +182,88 @@ export async function configure(
     (p) => p.endpoint !== entry.endpoint || p.model !== entry.model || p.remembered !== remember,
   );
   await update([...others, entry], entry);
+}
+
+// Only on an explicit click in the settings form: ask the filled endpoint for
+// its model list so the player can pick instead of typing an ID from memory.
+export async function listModels(address: string, key: string, reuse = ""): Promise<string[]> {
+  const endpoint = validateEndpoint(address);
+  if (reuse) {
+    const saved = profiles.find((p) => p.uid === reuse && p.endpoint === endpoint && p.remembered);
+    if (!saved) throw Error("原配置已变化，请重新选择密钥。");
+    key = saved.key;
+  }
+  const secret = validateKey(key);
+  const anthropic = endpoint === claude.endpoint;
+  const url = endpoint.replace(/\/(chat\/completions|messages)$/, "/models");
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "GET",
+      mode: "cors",
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        Accept: "application/json",
+        ...(anthropic
+          ? {
+              "x-api-key": secret,
+              "anthropic-version": "2023-06-01",
+              "anthropic-dangerous-direct-browser-access": "true",
+            }
+          : secret
+            ? { Authorization: "Bearer " + secret }
+            : {}),
+      },
+    });
+  } catch {
+    throw Error("连接失败，请检查网络、HTTPS 地址和服务商的跨域设置（CORS），或手动填写模型 ID。");
+  }
+  if ([401, 403].includes(response.status))
+    throw Error("授权失败，请核对密钥，或手动填写模型 ID。");
+  if (response.status === 404 || response.status === 405)
+    throw Error("这个接口不支持获取模型列表，请手动填写模型 ID。");
+  if (response.status === 429) throw Error("请求受限，请稍后再试，或手动填写模型 ID。");
+  if (!response.ok || !response.body)
+    throw Error("获取模型列表失败（HTTP " + response.status + "），请手动填写模型 ID。");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let body = "",
+    bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 2000000) throw Error("模型列表过大，请手动填写模型 ID。");
+      body += decoder.decode(value, { stream: true });
+    }
+    const result = JSON.parse(body + decoder.decode());
+    const entries = Array.isArray(result?.data) ? result.data : result?.models;
+    const models = [
+      ...new Set(
+        (Array.isArray(entries) ? entries : [])
+          .map((entry) => (typeof entry === "string" ? entry : entry?.id))
+          .filter(
+            (id): id is string =>
+              typeof id === "string" && !!id.trim() && id.trim().length <= 160,
+          )
+          .map((id) => id.trim()),
+      ),
+    ]
+      .sort((a, b) => a.localeCompare(b))
+      .slice(0, 1000);
+    if (!models.length) throw Error("接口没有返回可用模型，请手动填写模型 ID。");
+    return models;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("手动填写")) throw err;
+    throw Error("模型列表格式无法识别，请手动填写模型 ID。");
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
 }
 
 export async function pairCodex(code: string) {

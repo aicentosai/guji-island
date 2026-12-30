@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Trash2, ChevronRight, ShieldCheck, SlidersHorizontal, Sparkles } from "lucide-react";
 import {
   configure,
+  listModels,
   disconnect,
   useConnection,
   useProfiles,
@@ -37,11 +38,43 @@ export function AISettings({
   const [provider, select] = useState<typeof custom>();
 
   const [reuse, setReuse] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+  const [fetching, setFetching] = useState(false);
+  const [listStatus, setListStatus] = useState("");
+  const modelInput = useRef<HTMLInputElement>(null);
+  const clearModels = () => {
+    if (models.length || listStatus) {
+      setModels([]);
+      setListStatus("");
+    }
+  };
   const saved = profiles.filter((p) => p.remembered && p.endpoint === provider?.endpoint);
   const choose = (item?: typeof custom) => {
     setReuse("");
+    setModels([]);
+    setListStatus("");
     select(item);
     warn("");
+  };
+  const fetchModels = async (form: HTMLFormElement) => {
+    if (!provider || fetching || saving) return;
+    const data = new FormData(form);
+    const endpoint = provider.endpoint || String(data.get("endpoint") ?? "");
+    const key = String(data.get("key") ?? "");
+    if (!endpoint.trim()) return setListStatus("请先填写接口地址。");
+    if (provider.endpoint && !reuse && !key.trim()) return setListStatus("请先填写 API Key。");
+    setFetching(true);
+    setListStatus("正在获取模型列表…");
+    try {
+      const list = await listModels(endpoint, key, reuse);
+      setModels(list);
+      setListStatus("已获取 " + list.length + " 个模型，请在下方选择。");
+    } catch (err) {
+      setModels([]);
+      setListStatus(err instanceof Error ? err.message : "获取模型列表失败，请手动填写模型 ID。");
+    } finally {
+      setFetching(false);
+    }
   };
   const close = () => {
     if (saving) return;
@@ -279,8 +312,12 @@ export function AISettings({
                       autoCapitalize="none"
                       spellCheck={false}
                       placeholder="https://api.example.com/v1"
+                      onChange={clearModels}
                     />
-                    <small>填写以 /v1 或 /chat/completions 结尾的 HTTPS 地址，勿包含密钥。</small>
+                    <small>
+                      填写以 /v1、/chat/completions 或 /models 结尾的 HTTPS
+                      地址，勿包含密钥。获取模型列表时会按此地址推导 /v1/models 或 /models。
+                    </small>
                   </label>
                 )}
                 {saved.length > 0 && (
@@ -289,7 +326,10 @@ export function AISettings({
                     <select
                       className="ai-key-choice"
                       value={reuse}
-                      onChange={(e) => setReuse(e.target.value)}
+                      onChange={(e) => {
+                        setReuse(e.target.value);
+                        clearModels();
+                      }}
                     >
                       <option value="">使用新密钥</option>
                       {saved.map((p) => (
@@ -311,6 +351,7 @@ export function AISettings({
                       autoComplete="off"
                       maxLength={4096}
                       placeholder={provider.endpoint ? "粘贴服务商提供的密钥" : "无需鉴权可留空"}
+                      onChange={clearModels}
                     />
                   </label>
                 )}
@@ -319,6 +360,7 @@ export function AISettings({
                   <input
                     required
                     name="model"
+                    ref={modelInput}
                     list="model-options"
                     maxLength={160}
                     defaultValue={provider.model}
@@ -330,6 +372,7 @@ export function AISettings({
                     {[
                       ...new Set([
                         provider.model,
+                        ...models,
                         ...profiles
                           .filter((p) => p.endpoint === provider.endpoint)
                           .map((p) => p.model),
@@ -341,6 +384,46 @@ export function AISettings({
                       ))}
                   </datalist>
                 </label>
+                <div className="ai-model-fetch">
+                  <button
+                    type="button"
+                    disabled={busy || saving || fetching}
+                    onClick={(e) => {
+                      const form = e.currentTarget.form;
+                      if (form) void fetchModels(form);
+                    }}
+                  >
+                    {fetching ? "获取中…" : models.length ? "重新获取模型列表" : "获取模型列表"}
+                  </button>
+                  <small>点击后浏览器会把密钥发送到所填接口，只用于列出可用模型。</small>
+                </div>
+                {listStatus && (
+                  <p className="ai-model-status" role="status">
+                    {listStatus}
+                  </p>
+                )}
+                {models.length > 0 && (
+                  <label>
+                    选择模型（共 {models.length} 个）
+                    <select
+                      className="ai-key-choice"
+                      value=""
+                      onChange={(e) => {
+                        if (modelInput.current) modelInput.current.value = e.target.value;
+                        setListStatus("已选择 " + e.target.value + "，确认无误后点「启用 AI」。");
+                      }}
+                    >
+                      <option value="" disabled>
+                        点这里选择模型
+                      </option>
+                      {models.map((model) => (
+                        <option key={model} value={model}>
+                          {model}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {saved.length > 0 && (
                   <p>填写新的模型 ID 可新增一行。保存相同模型 ID 会更新原密钥。</p>
                 )}
