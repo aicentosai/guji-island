@@ -82,12 +82,12 @@ const live = new Map<Track, { node: AudioBufferSourceNode; level: GainNode }>();
 const loading = new Set<Track>();
 let context: AudioContext | undefined;
 let master: GainNode | undefined;
-let scene: { weather: Sky; wind: number; night: boolean; quiet: boolean } | undefined;
+let scene: { weather: Sky; wind: number; night: boolean; quiet: boolean; paused: boolean } | undefined;
 let speaking = false;
 let nextDayTrack: Track = "cove";
 
 export function unlockSound() {
-  if (settings.muted || !window.AudioContext) return;
+  if (scene?.paused || settings.muted || !window.AudioContext) return;
   if (context?.state === "running") return;
   try {
     if (!context) {
@@ -102,8 +102,14 @@ export function unlockSound() {
   }
 }
 
-export function landscape(weather: Sky, wind: number, night: boolean, quiet: boolean) {
-  scene = { weather, wind, night, quiet };
+export function landscape(weather: Sky, wind: number, night: boolean, quiet: boolean, paused: boolean) {
+  const wasPaused = !!scene?.paused;
+  scene = { weather, wind, night, quiet, paused };
+  // Freeze the mixer clock, including tracks still decoding, without replacing the sources.
+  if (paused !== wasPaused) {
+    if (context) void (paused ? context.suspend() : context.resume()).catch(() => {});
+    else if (!paused) unlockSound();
+  }
   sync();
   warmThunder();
 }
@@ -177,7 +183,6 @@ export function captureAudio() {
   if (!context || !master) return;
   const destination = context.createMediaStreamDestination();
   master.connect(destination);
-  if (context.state === "suspended") void context.resume().catch(() => {});
   const stream = destination.stream;
   return {
     stream,
@@ -196,7 +201,7 @@ let strike: "thunder" | "bolt" | undefined;
 let nextStrike = 0;
 let distant = true;
 export function onLightning() {
-  if (!context || context.state !== "running" || !canStrike() || speaking || strike) return;
+  if (!context || context.state !== "running" || scene?.paused || !canStrike() || speaking || strike) return;
   if (context.currentTime < nextStrike) return;
   nextStrike = context.currentTime + 9;
   strike = distant ? "thunder" : "bolt";
@@ -244,6 +249,8 @@ async function start(ctx: AudioContext, track: Track) {
 
 function sync() {
   if (!context || !master) return;
+  // Visibility and reader updates can both reach here while a paused tab is hidden.
+  if (scene?.paused && document.hidden) return;
   if (!canStrike()) strike = undefined;
   const wanted = mix();
   const now = context.currentTime;
