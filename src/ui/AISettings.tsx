@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trash2, ChevronRight, ShieldCheck, SlidersHorizontal, Sparkles } from "lucide-react";
 import {
   configure,
@@ -42,16 +42,25 @@ export function AISettings({
   const [fetching, setFetching] = useState(false);
   const [listStatus, setListStatus] = useState("");
   const modelInput = useRef<HTMLInputElement>(null);
+  const lookup = useRef<AbortController | null>(null);
+  const picked = useRef(false);
+  useEffect(() => () => lookup.current?.abort(), []);
   const clearModels = () => {
-    if (models.length || listStatus) {
-      setModels([]);
-      setListStatus("");
-    }
+    lookup.current?.abort();
+    lookup.current = null;
+    setFetching(false);
+    setModels([]);
+    const input = modelInput.current;
+    if (input && picked.current) input.value = "";
+    picked.current = false;
+    setListStatus(input?.value && input.value !== provider?.model
+      ? "配置已更改，请核对手填的模型 ID。"
+      : "");
   };
   const saved = profiles.filter((p) => p.remembered && p.endpoint === provider?.endpoint);
   const choose = (item?: typeof custom) => {
+    clearModels();
     setReuse("");
-    setModels([]);
     setListStatus("");
     select(item);
     warn("");
@@ -63,17 +72,24 @@ export function AISettings({
     const key = String(data.get("key") ?? "");
     if (!endpoint.trim()) return setListStatus("请先填写接口地址。");
     if (provider.endpoint && !reuse && !key.trim()) return setListStatus("请先填写 API Key。");
+    const request = new AbortController();
+    lookup.current = request;
     setFetching(true);
     setListStatus("正在获取模型列表…");
     try {
-      const list = await listModels(endpoint, key, reuse);
+      const list = await listModels(endpoint, key, reuse, request.signal);
+      if (request.signal.aborted) return;
       setModels(list);
       setListStatus("已获取 " + list.length + " 个模型，请在下方选择。");
     } catch (err) {
+      if (request.signal.aborted) return;
       setModels([]);
       setListStatus(err instanceof Error ? err.message : "获取模型列表失败，请手动填写模型 ID。");
     } finally {
-      setFetching(false);
+      if (lookup.current === request) {
+        lookup.current = null;
+        setFetching(false);
+      }
     }
   };
   const close = () => {
@@ -361,6 +377,10 @@ export function AISettings({
                     required
                     name="model"
                     ref={modelInput}
+                    onChange={(e) => {
+                      picked.current = models.includes(e.currentTarget.value);
+                      setListStatus("");
+                    }}
                     list="model-options"
                     maxLength={160}
                     defaultValue={provider.model}
@@ -410,6 +430,7 @@ export function AISettings({
                       value=""
                       onChange={(e) => {
                         if (modelInput.current) modelInput.current.value = e.target.value;
+                        picked.current = true;
                         setListStatus("已选择 " + e.target.value + "，确认无误后点「启用 AI」。");
                       }}
                     >
