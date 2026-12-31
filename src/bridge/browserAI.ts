@@ -186,7 +186,12 @@ export async function configure(
 
 // Only on an explicit click in the settings form: ask the filled endpoint for
 // its model list so the player can pick instead of typing an ID from memory.
-export async function listModels(address: string, key: string, reuse = ""): Promise<string[]> {
+export async function listModels(
+  address: string,
+  key: string,
+  reuse = "",
+  signal?: AbortSignal,
+): Promise<string[]> {
   const endpoint = validateEndpoint(address);
   if (reuse) {
     const saved = profiles.find((p) => p.uid === reuse && p.endpoint === endpoint && p.remembered);
@@ -205,7 +210,7 @@ export async function listModels(address: string, key: string, reuse = ""): Prom
       redirect: "error",
       cache: "no-store",
       referrerPolicy: "no-referrer",
-      signal: AbortSignal.timeout(15000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
       headers: {
         Accept: "application/json",
         ...(anthropic
