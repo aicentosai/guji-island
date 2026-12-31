@@ -1,14 +1,18 @@
-import { permitted } from "../bridge/browserAI";
+import { canPropose, requestProposal } from "../bridge/creation";
+import { continueDialogue, dialogue } from "./dialogue";
 import { lite } from "../edition";
 import { dropDrafts, preloadArt } from "../art/figures";
+import { rigChecks } from "./living/blueprint";
 import { prepare } from "./revisions";
 import { designs, installDesigns } from "../collection";
 import { capacity } from "./library";
 import { PositionLocked } from "./position";
 import { hasChinese } from "./english";
 import { shortForm } from "../bridge/english";
-import { quick } from "../bridge/fast";
-import { blank, browserTurn, hear, requestRaw, parse } from "../bridge/protocol";
+import { bindOrder, staleConfirmation } from "./outcomes";
+import { chatReply, mealCommand, quick } from "../bridge/fast";
+import { hear } from "../bridge/protocol";
+import { blank, parse } from "./proposal";
 import { checkConnection, correctedSources, verifyModels } from "../repair/automatic";
 import { message, type FailedFrame } from "../repair/types";
 import { edit, inspectWork } from "./changes";
@@ -51,7 +55,7 @@ export class CreationQueue {
       !turn.ids.includes(id) ||
       !frame?.modelError ||
       performance.now() > turn.expires ||
-      (lite && !permitted(turn.connectionId)) ||
+      !canPropose(turn.connectionId) ||
       g.active ||
       g.queue.length ||
       g.switching ||
@@ -87,9 +91,16 @@ export class CreationQueue {
     void this.drain();
   };
   private shortcuts(text: string, job: Task): boolean {
-    const result = quick(this.game.w, this.game.library, text, job.selected);
+    const result = job.replyTo
+      ? mealCommand(this.game.w, text, job.selected, job.replyTo)
+      : quick(this.game.w, this.game.library, text, job.selected);
+    if (!result && staleConfirmation(this.game.w, text, job.replyTo?.original)) {
+      this.game.toast("请重新指定行动者和目标，旧回复不能启动行动。");
+      return true;
+    }
     if (!result) return false;
     if (typeof result === "string") {
+      const previous = this.game.note;
       switch (result) {
         case "pause":
           this.game.pause();
@@ -110,6 +121,9 @@ export class CreationQueue {
           this.game.tomorrow();
           break;
       }
+      // Playback controls don't create an archived turn to show in the composer.
+      if (previous === this.game.note && !this.game.error)
+        this.game.toast(job.voice ? "已识别" : "已发送", text);
       return true;
     }
     if (
@@ -119,10 +133,13 @@ export class CreationQueue {
       )
     )
       return false;
-    result.coach = shortForm(result, this.game.w, this.game.library, text);
+    result.coach ??= shortForm(result, this.game.w, this.game.library, text);
     result.via = "本机即时";
     result.origin = job.voice ? "voice" : "typed";
     this.game.commit(result, text, this.game.library, true, job.keepClip ? job.audio : undefined);
+    // A fast command can finish ahead of the job still occupying the status bar.
+    if (this.game.active && this.game.active !== job && this.game.tab !== "log")
+      this.game.toast(job.voice ? "已识别" : "已发送", text);
     return true;
   }
   enqueue = (
@@ -133,13 +150,24 @@ export class CreationQueue {
     replyTo?: ReplyTo,
     source?: { connectionId?: number; dictated?: boolean },
   ) => {
-    // Replies must reach the model, even if the answer matches a local shortcut.
+    // Keep replies on the original connection except for self-contained meal orders and stale confirmations.
     if (replyTo) direct = true;
+    const session = dialogue(replyTo);
+    if (session && session.connectionId !== source?.connectionId) {
+      this.game.cancelReply();
+      return this.game.toast("AI 已切换，请重新选择要回复的对话。");
+    }
+    if (
+      !work &&
+      (dialogue(this.game.active?.replyTo) || (session && (this.game.active || this.game.queue.length)))
+    )
+      return this.game.toast("请等咕叽回答后再发。");
     if (this.game.repair.running) return this.game.toast("请先结束修复。");
     text = text.trim();
     if (!text && !audio) return;
     if (!work && !audio && hasChinese(text)) {
-      if (lite) return this.game.toast("试试英文短句，点「指令」可以选例句。");
+      if (lite && source?.dictated) return this.game.toast("请用英语听写，中文可以填入英语助手。");
+      if (lite && text.length > 460) return this.game.toast("中译英每次最多 460 个字符，请缩短后再试。");
       this.game.translate(text);
       return;
     }
@@ -174,17 +202,19 @@ export class CreationQueue {
       abort: new AbortController(),
     };
     try {
-      const previous = this.game.note;
-      if (!direct && !work && !audio && this.shortcuts(text, job)) {
-        // Keep specific feedback from shortcuts such as undo.
-        if (!job.voice && this.game.note === previous && !this.game.error)
-          this.game.toast("已发送", text);
+      if ((!direct || replyTo) && !work && !audio && this.shortcuts(text, job)) {
+        if (replyTo && this.game.replyTo === replyTo) {
+          this.game.replyTo = undefined;
+          this.game.retain("");
+          this.game.notify();
+        }
         if (!this.game.replyTo && !job.voice) this.game.draftText("");
         return;
       }
       const waiting = this.game.active || this.game.queue.length;
       this.game.queue.push(job);
-      if (!job.voice && !work) this.game.toast(waiting ? "已排队" : "已发送", text);
+      if (waiting && !work && this.game.tab !== "log")
+        this.game.toast(job.voice && text ? "已识别，已排队" : "已排队", text);
       // A spoken command owns no part of the keyboard draft.
       if (!this.game.replyTo || replyTo === this.game.replyTo) {
         this.game.replyTo = undefined;
@@ -195,8 +225,10 @@ export class CreationQueue {
         void hear(audio, job.abort.signal).then((heard) => {
           if (!heard || job.abort.signal.aborted || !this.game.queue.includes(job)) return;
           try {
-            if (this.shortcuts(heard, job)) this.game.queue = this.game.queue.filter((q) => q !== job);
-            else job.heard = heard;
+            job.heard = heard;
+            if (this.shortcuts(heard, job)) {
+              this.game.queue = this.game.queue.filter((q) => q !== job);
+            } else if (this.game.tab !== "log") this.game.toast("已识别，已排队", heard);
             this.game.notify();
           } catch (err) {
             this.game.warn(String(err));
@@ -218,7 +250,10 @@ export class CreationQueue {
       this.game.draftText(j.text || j.heard || "");
       return;
     }
-    this.enqueue(j.text, j.audio, true, j.work, j.replyTo);
+    this.enqueue(j.text, j.audio, true, j.work, j.replyTo, {
+      connectionId: j.connectionId,
+      dictated: j.voice && !j.audio,
+    });
   };
   private async confirmRemoval(job: Task, source: World, work: Work) {
     if (!job.replyTo) return;
@@ -300,7 +335,7 @@ export class CreationQueue {
         j.work.revisions = [{ id: ids[0], source: fixes.get(kind)! }];
       }
       if (j.audio && !j.direct) {
-        status("正在听你说");
+        status("正在识别语音");
         j.heard = j.heard || (await hear(j.audio, signal));
         signal.throwIfAborted();
         if (j.heard && this.shortcuts(j.heard, j)) return;
@@ -314,43 +349,36 @@ export class CreationQueue {
       const snapshot = structuredClone(this.game.w);
       const modeling = !work || typeof work === "string";
       if (!work || typeof work === "string") {
-        if (lite && !permitted(j.connectionId)) {
+        if (!canPropose(j.connectionId)) {
           if (!j.voice && !this.game.draft) this.game.draftText(j.text);
-          this.game.toast("试试「指令」里的例句，或点星光配置 AI 自由创作。");
+          if (j.voice) {
+            this.game.failed = j;
+            this.game.warn("未执行。试试「英语助手」里的例句，或点星光配置 AI。");
+          } else this.game.toast("试试「英语助手」里的例句，或点星光配置 AI 自由创作。");
           return;
         }
-        if (!j.voice) this.game.retain(j.text, j.replyTo);
+        if (!j.voice) this.game.retain(j.text, dialogue(j.replyTo) ? undefined : j.replyTo);
         source = snapshot;
         const marks: [number, number][] = [];
-        raw = lite
-          ? await browserTurn(
-              j.connectionId!,
-              snapshot,
-              this.game.library,
-              j.text,
-              j.selected,
-              signal,
-              j.replyTo,
-            )
-          : await requestRaw(
-              snapshot,
-              this.game.library,
-              j.text,
-              j.selected,
-              j.audio,
-              signal,
-              (n, h, p) => {
-                j.length = n;
-                const stamp = Math.round(performance.now() - j.start);
-                if (n && (!marks.length || stamp - marks.at(-1)![0] >= 150)) marks.push([stamp, n]);
-                if (marks.length > 144) marks.splice(1, 1);
-                if (h) j.heard = h;
-                status(p ? "正在创造 · " + p : n ? "正在描绘" : "咕叽在想");
-              },
-              this.game.recipes,
-              undefined,
-              j.replyTo,
-            );
+        raw = await requestProposal({
+          connectionId: j.connectionId,
+          world: snapshot,
+          library: this.game.library,
+          text: j.text,
+          selected: j.selected,
+          audio: j.audio,
+          recipes: this.game.recipes,
+          replyTo: j.replyTo,
+          signal,
+          progress(n, h, p) {
+            j.length = n;
+            const stamp = Math.round(performance.now() - j.start);
+            if (n && (!marks.length || stamp - marks.at(-1)![0] >= 150)) marks.push([stamp, n]);
+            if (marks.length > 144) marks.splice(1, 1);
+            if (h) j.heard = h;
+            status(p ? "正在创造 · " + p : n ? "正在描绘" : "咕叽在想");
+          },
+        });
         signal.throwIfAborted();
         work = parse(raw);
         if (lite) work.heard = undefined;
@@ -366,6 +394,23 @@ export class CreationQueue {
         return;
       }
       if (j.audio && !work.heard && !j.heard) throw Error("没有听清原话，世界保持不变。请再说一次。");
+      // A direct/voice turn can bypass quick(). A verbal claim or a generated
+      // animation must not decide the target or report a successful catch.
+      if (modeling) {
+        const meal = mealCommand(snapshot, title, j.selected, j.replyTo);
+        if (meal) {
+          work = meal;
+        } else if (staleConfirmation(snapshot, title, j.replyTo?.original)) {
+          work = blank("Please name the actor and target again.", "未执行，请重新指定行动者和目标。");
+        } else if (work.ops.some((op) => op.op === "hunt")) {
+          throw Error("请单独下达捕食指令，例如 Let the crocodile eat the red fish.");
+        }
+      }
+      if (work.proposal) {
+        work.proposal.selected = j.selected;
+        work.proposal.chatReply = !!dialogue(j.replyTo) && chatReply(title);
+      }
+      const binding = work.proposal && bindOrder(snapshot, this.game.library, title, j.selected);
       work.origin = j.work ? "control" : j.voice ? "voice" : "typed";
       if (!modeling) {
         await installDesigns(work, this.game.library, snapshot);
@@ -391,8 +436,21 @@ export class CreationQueue {
       const same = (a?: Entity, b?: Entity) =>
         a?.kind === b?.kind && a?.visual === b?.visual && a?.name === b?.name && a?.born === b?.born;
       const validate = () => {
+        if (binding && !("status" in binding)) {
+          const now = bindOrder(this.game.w, this.game.library, title, j.selected);
+          if (
+            !now ||
+            "status" in now ||
+            now.actor !== binding.actor ||
+            now.target !== binding.target ||
+            [binding.actor, binding.target].some((id) => !same(one(snapshot, id), one(this.game.w, id)))
+          )
+            throw Error("行动者或目标刚刚改变，请按新状态再试。");
+        }
         if (j.recovery && this.game.w !== j.recovery.world) throw Error("世界已改变。");
         for (const op of work.ops) {
+          if (op.op === "hunt" && !same(one(snapshot, op.target), one(this.game.w, op.target)))
+            throw Error("要捕食的小鱼刚刚变了，请重新选择。");
           if (op.control) {
             const paths = [op.control.to, ...(op.control.when || []).map((c) => c.read)];
             for (const path of paths) {
@@ -465,12 +523,13 @@ export class CreationQueue {
       );
       signal.throwIfAborted();
       let repaired = !!j.recovery;
-      if ((modeling && models.length) || j.recovery) {
+      const checkRig = models.some((e) => rigChecks(lib[visual(e)].source));
+      if ((modeling && models.length) || j.recovery || checkRig) {
         status(repaired ? "正在复验动画" : "检查造型和动作");
         const faults = await verifyModels(preview, lib, models, preload, signal, j.recovery?.frame);
         if (faults.length) {
           failure = faults[0].error;
-          if (repaired) throw Error(failure);
+          if (repaired || !modeling) throw Error(failure);
           validate();
           status("正在调整造型");
           const fixes = await correctedSources(preview, lib, faults, j.connectionId, signal);
@@ -485,8 +544,8 @@ export class CreationQueue {
           if (remaining.length) throw Error(remaining[0].error);
           repaired = true;
         }
-        checkConnection(j.connectionId);
       } else await preloadArt(lib, preview, preload, signal);
+      if (modeling || j.recovery) checkConnection(j.connectionId);
       signal.throwIfAborted();
       validate();
       if (modeling && !work.ops.length && !work.laws.length && !work.species.length)
@@ -494,6 +553,25 @@ export class CreationQueue {
       work.via = repaired ? "AI 自动修复" : modeling ? "AI 创作" : "本机复用";
       work.seconds = (performance.now() - j.start) / 1000;
       this.game.commit(work, title, lib, !j.recovery, j.keepClip ? j.audio : undefined);
+      // Follow the committed answer, never an unverified proposal. Do not
+      // replace a different reply or target selected while the request ran.
+      const g = this.game;
+      const last = g.w.archive.at(-1);
+      if (
+        work.replyOnly &&
+        j.replyTo &&
+        dialogue(j.replyTo) &&
+        !g.replyTo &&
+        !g.atHome &&
+        !g.recording &&
+        !g.queue.length &&
+        g.selected === j.selected &&
+        last?.status === "chat"
+      ) {
+        const next = g.quote(last);
+        if (continueDialogue(j.replyTo, next)) g.replyTo = next;
+        else g.toast("这段连聊已结束，点「回复」可继续。");
+      }
       if (modeling && models.length && !repaired)
         this.recent.set(this.game.w, {
           expires: performance.now() + 60000,
@@ -525,7 +603,7 @@ export class CreationQueue {
           return;
         }
         this.game.failed = j;
-        if (!j.voice) this.game.retain(j.text, j.replyTo);
+        if (!j.voice) this.game.retain(j.text, dialogue(j.replyTo) ? undefined : j.replyTo);
         const reason = failure ? "这次造型没能完成，原来的世界已保留。" : message(e);
         const words = (j.audio ? j.heard : j.text)?.trim();
         if (lite && !j.work && !j.voice && !this.game.draft) {

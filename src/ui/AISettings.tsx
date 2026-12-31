@@ -3,6 +3,9 @@ import { Trash2, ChevronRight, ShieldCheck, SlidersHorizontal, Sparkles } from "
 import {
   configure,
   listModels,
+  siteAvailable,
+  siteEndpoint,
+  enableSite,
   disconnect,
   useConnection,
   useProfiles,
@@ -20,10 +23,12 @@ export function AISettings({
   g,
   home = false,
   panel = false,
+  learning = false,
 }: {
   g: Game;
   home?: boolean;
   panel?: boolean;
+  learning?: boolean;
 }) {
   const [open, set] = useState(false);
   const [error, warn] = useState("");
@@ -101,27 +106,43 @@ export function AISettings({
       <button
         type="button"
         className={
-          (panel ? "world-config" : home ? "home-config" : "tool ai-config") +
-          (current ? " connected" : "")
+          (learning
+            ? "study-config"
+            : panel
+              ? "world-config"
+              : home
+                ? "home-config"
+                : "tool ai-config") + (current ? " connected" : "")
         }
-        data-tip={current ? "AI 设置" : "配置 AI，自由创作"}
-        aria-label="AI 配置"
+        data-tip={current ? "AI 设置" : learning ? "启用翻译、灵感和表达整理" : "配置 AI，自由创作"}
+        aria-label={learning ? "配置助手模型" : "AI 配置"}
         disabled={g.recording}
         onClick={() => set(true)}
       >
         {home || panel ? <SlidersHorizontal size={18} /> : <Sparkles size={19} />}
-        {(home || panel) && (current ? "AI 已启用" : "AI 配置")}
+        {panel ? (
+          <span className="world-config-copy">
+            <b>{current ? "AI 已启用" : "AI 配置"}</b>
+            <small>{current ? "管理模型、密钥与连接方式" : "配置模型后可用英语助手与自由创作"}</small>
+          </span>
+        ) : (
+          <>
+            {home && (current ? "AI 已启用" : "AI 配置")}
+            {learning && "配置 AI"}
+          </>
+        )}
         {panel && <ChevronRight size={16} />}
       </button>
       {open && (
         <Sheet key={provider?.name} title="AI 配置" close={close}>
           <p>
-            新造型显示失败时，咕叽会把出错的造型代码和诊断发回同一模型。每次创作最多自动修复一次，可能额外计费。
+            造型出错时，代码和诊断会发回原模型。每次创作最多自动修复一次，可能额外计费。
           </p>
+          <p>英语助手按需发送待译文字、单轮对话，或物体、时间和天气信息。</p>
           {!provider ? (
             <>
               <div className="ai-selection">
-                <strong>{profiles.length ? "我的模型" : "添加模型"}</strong>
+                <strong>{profiles.length ? "我的模型" : siteAvailable ? "本站 AI · 无需密钥" : "添加模型"}</strong>
                 {current && (
                   <button disabled={locked} onClick={() => run(() => switchProfile())}>
                     暂停 AI
@@ -134,9 +155,11 @@ export function AISettings({
                     const selected = current?.uid === item.uid;
                     const preset = providers.find((p) => p.endpoint === item.endpoint);
                     const name =
-                      item.endpoint === companion
-                        ? "Codex"
-                        : (preset?.name ?? new URL(item.endpoint).host);
+                      item.endpoint === siteEndpoint
+                        ? "本站 AI"
+                        : item.endpoint === companion
+                          ? "Codex"
+                          : (preset?.name ?? new URL(item.endpoint).host);
                     return (
                       <div className="model-row" key={item.uid} data-active={selected}>
                         <button
@@ -146,9 +169,7 @@ export function AISettings({
                         >
                           <span>
                             <strong>{name}</strong> · {item.model}
-                            {!preset && item.endpoint !== companion && (
-                              <small>{item.endpoint}</small>
-                            )}
+                            {!preset && item.endpoint !== companion && item.endpoint !== siteEndpoint && <small>{item.endpoint}</small>}
                             <small>{item.remembered ? "已保存" : "仅本页"}</small>
                           </span>
                           <b>{selected ? "使用中" : "启用"}</b>
@@ -167,6 +188,24 @@ export function AISettings({
                     );
                   })}
                 </div>
+              )}
+              {siteAvailable && !profiles.some((p) => p.endpoint === siteEndpoint) && (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void run(async () => {
+                      await enableSite();
+                      close();
+                    });
+                  }}
+                >
+                  {profiles.length > 0 && <strong>本站 AI · 无需密钥</strong>}
+                  <label className="ai-consent">
+                    <input type="checkbox" required />
+                    我同意将未匹配的指令、引用的对话、场景、造型代码、法则和主动提交的英语助手内容发送给本站的 AI 服务。仅本页有效。
+                  </label>
+                  <button className="sheet-action" disabled={locked}>启用本站 AI</button>
+                </form>
               )}
               <div className="ai-tabs">
                 <button aria-pressed={!subscription} onClick={() => tab(false)}>
@@ -219,7 +258,7 @@ export function AISettings({
                   <label className="ai-consent">
                     <input type="checkbox" required />
                     我同意通过本机 Codex 向 OpenAI
-                    发送未匹配的英语指令、引用的对话、场景、造型代码和法则，使用账号额度。仅本页有效。
+                    发送未匹配的英语指令、引用的对话、场景、造型代码、法则和主动提交的英语助手内容，使用账号额度。仅本页有效。
                   </label>
                   <button className="sheet-action" disabled={locked}>
                     {saving ? "配对中…" : "配对并启用"}
@@ -434,7 +473,7 @@ export function AISettings({
                 </label>
                 <label className="ai-consent">
                   <input type="checkbox" required />
-                  我同意将未匹配的英语指令、所回复的对话、当前岛上的物体、相关造型代码和法则发送给
+                  我同意将未匹配的英语指令、所回复的对话、当前岛上的物体、相关造型代码、法则和主动提交的英语助手内容发送给
                   {provider.endpoint ? provider.name : "所填服务"}。服务商可能留存数据并计费。
                 </label>
                 <button className="sheet-action" disabled={busy || saving}>

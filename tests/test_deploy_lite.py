@@ -29,7 +29,9 @@ class ReleaseTests(unittest.TestCase):
         self.files = {"index.html": b"test", "guji.png": b"", "icon.png": b"",
                       "_headers": b"headers", "assets/test-12345678.wasm": b"wasm"}
         self.bundle()
-        self.startPatch("github", side_effect=self.api)
+        self.github = self.startPatch("github", side_effect=self.api)
+        self.sleep = self.startPatch("time.sleep")
+        self.query = f"workflows/ci.yml/runs?event=push&branch=main&head_sha={self.sha}"
         self.startPatch("subprocess.check_output", side_effect=self.git)
         self.wrangler = self.startPatch("subprocess.run", side_effect=self.check_stage)
 
@@ -68,6 +70,37 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(release.assets(Path(cwd) / "dist-lite"), self.files)
         self.assertEqual({p.name for p in Path(cwd).iterdir()}, {"wrangler.jsonc", "dist-lite", "deploy"})
         self.assertEqual((Path(cwd) / "deploy/speech.mjs").read_bytes(), b"// reviewed worker")
+
+    def test_waits_for_dispatch_commit_and_stages_its_artifact(self):
+        results = iter([[], [dict(self.run, status="in_progress", conclusion=None)], [self.run]])
+
+        def waiting_api(path):
+            if path == self.query:
+                return json.dumps({"workflow_runs": next(results)})
+            return self.api(path)
+
+        self.github.side_effect = waiting_api
+        self.wrangler.side_effect = None
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "island"
+            release.prepare(None, folder, self.sha)
+            self.assertEqual(release.assets(folder / "dist-lite"), self.files)
+        self.assertEqual(self.sleep.call_count, 2)
+        self.wrangler.assert_called_once_with(
+            ["git", "merge-base", "--is-ancestor", self.sha, "HEAD"], check=True)
+
+    def test_lookup_never_falls_back_to_another_build(self):
+        for sha in [None, "", self.sha[:12], "b" * 39 + "&"]:
+            with self.assertRaises(ValueError):
+                release.main_run(sha)
+        self.github.assert_not_called()
+        for runs in [[], [dict(self.run, head_sha="b" * 40)], [self.run, self.run],
+                     [dict(self.run, conclusion="failure")], [dict(self.run, status="queued")]]:
+            self.github.side_effect = None
+            self.github.return_value = json.dumps({"workflow_runs": runs})
+            with self.subTest(runs=runs), self.assertRaises(ValueError):
+                release.main_run(self.sha)
+        self.wrangler.assert_not_called()
 
     def test_actions_staging_never_publishes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -123,3 +156,37 @@ class ReleaseTests(unittest.TestCase):
             release.deploy(123, self.sha)
         self.wrangler.assert_called_once()
         self.assertIn("--dry-run", self.wrangler.call_args.args[0])
+
+
+class ProductionWorkflowTests(unittest.TestCase):
+    """Catch accidental changes to the manual release boundary without using credentials."""
+
+    def test_owner_dispatch_only(self):
+        workflows = Path(".github/workflows")
+        workflow = (workflows / "deploy.yml").read_text()
+        preflight, publish = workflow.split("\n  release:\n")
+        guard = publish.split("runs-on:", 1)[0]
+        self.assertEqual(" ".join(guard.split()), (
+            "if: >- github.repository == 'mu-2025/guji-island' && github.ref == 'refs/heads/main' && "
+            "github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && !inputs.dry_run && "
+            "github.actor_id == github.repository_owner_id && github.triggering_actor == github.repository_owner"
+        ))
+        self.assertIn("name: cloudflare-production", publish)
+        self.assertIn("secrets.CLOUDFLARE_API_TOKEN", publish)
+        self.assertIn("inputs.dry_run || github.actor_id != github.repository_owner_id", preflight)
+        for path in workflows.glob("*.y*ml"):
+            other = preflight if path.name == "deploy.yml" else path.read_text()
+            self.assertNotIn("cloudflare-production", other, path.name)
+            self.assertNotIn("secrets.CLOUDFLARE_", other, path.name)
+
+    def test_speech_mode_belongs_to_production_not_dispatch(self):
+        workflow = Path(".github/workflows/deploy.yml").read_text()
+        preflight, publish = workflow.split("\n  release:\n")
+        self.assertNotIn("workers_free", workflow)
+        self.assertNotIn("GUJI_SPEECH_PLAN", preflight)
+        self.assertIn("GUJI_SPEECH_PLAN: ${{ vars.GUJI_SPEECH_PLAN }}", publish)
+        script = publish.split("- name: Publish confirmed build", 1)[1].split("run: |", 1)[1]
+        self.assertNotIn("${{", script)
+        self.assertIn('plan=disabled if [[ "$GUJI_SPEECH_PLAN" == "workers-free" ]]; '
+                      'then plan=workers-free; fi', " ".join(script.split()))
+        self.assertIn('--var "SPEECH_PLAN:$plan"', script)

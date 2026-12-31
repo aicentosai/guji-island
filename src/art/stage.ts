@@ -1,6 +1,8 @@
 import * as T from "three";
 import { IslandBatches } from "./batches";
 import { FrameRate } from "./frame-rate";
+import { AdaptiveQuality, pixelRatioFor, QUALITY_PRESETS, type QualityLevel } from "./quality";
+import type { Quality } from "../engine/settings";
 import { overview } from "./framing";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
@@ -17,10 +19,11 @@ import {
 } from "../engine/types";
 import { Drag, type DragBindings } from "./drag";
 import { floorAt, lift, worldY } from "../engine/position";
+import { travelMode } from "../engine/living/groups";
 import { movable } from "../engine/types";
 import { Actor, dropDrafts } from "./figures";
 import { bake, blur, dispose, releaseRenderer, glow, hoop, oval, part, TAU } from "./forms";
-import { sea, terrain } from "./terrain";
+import { applySnow, sea, terrain } from "./terrain";
 const v = (x: number, y: number, z: number) => new T.Vector3(x, y, z);
 function mix(out: T.Color, dark: number, warm: number, c1: string, c2: string, c3: string) {
   out.set(c1).lerp(new T.Color(c2), warm).lerp(new T.Color(c3), dark);
@@ -36,9 +39,11 @@ export type Pin = {
 };
 type Bindings = DragBindings & {
   onLightning?: () => void;
-  waitingForSound?: () => boolean;
+  waitingForEntry?: () => boolean;
   onFirstScene?: (complete: boolean) => void;
   onSlow: () => boolean;
+  quality: () => Quality;
+  onQuality?: (level: QualityLevel) => void;
   selected: () => string | undefined;
   speed: () => number;
   onError: (s: string, id?: string, frame?: import("../repair/types").FailedFrame) => void;
@@ -71,6 +76,9 @@ export class Stage {
   private arrival: "initial" | "loading" | "draw" | "done" = "initial";
   private batches = new IslandBatches();
   private rate = new FrameRate();
+  private quality: Quality = "auto";
+  private level: QualityLevel = "high";
+  private adaptive = new AdaptiveQuality();
   private prev = 0;
   private anim = 0;
   private boot = 0;
@@ -97,7 +105,6 @@ export class Stage {
   private rain: T.LineSegments<T.BufferGeometry, T.LineBasicMaterial>;
   private flashLight = 0;
   private snow = 0;
-  private green?: T.MeshStandardMaterial;
   private wind = 0;
   private hidden = false;
   private revealFx: {
@@ -121,14 +128,12 @@ export class Stage {
     }));
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = T.PCFShadowMap;
-    gl.setPixelRatio(Math.min(window.devicePixelRatio, 1.8));
     this.scene.background = new T.Color("#43bad1");
     this.scene.add(this.sun, this.hemi, this.rim, this.light, this.clouds);
     this.sun.position.set(-5, 10, 5);
     this.rim.position.set(4.3, 4.8, -7);
     this.sun.castShadow = true;
     const shadow = this.sun.shadow;
-    shadow.mapSize.set(1536, 1536);
     Object.assign(shadow.camera, {
       left: -8,
       right: 8,
@@ -141,6 +146,7 @@ export class Stage {
     shadow.bias = -0.00032;
     shadow.normalBias = 0.018;
     shadow.radius = 2.2;
+    this.setQuality(this.ui.quality());
     this.camera.position.set(0.75, 12.26, 16.5);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.target.set(0, 0.78, 0);
@@ -230,6 +236,48 @@ export class Stage {
     document.addEventListener("visibilitychange", this.visibility);
     this.visibility();
   }
+  get qualityLevel() {
+    return this.level;
+  }
+  snapshot() {
+    if (this.hidden || !this.canvas.dataset.painted || !this.canvas.width || !this.canvas.height)
+      return;
+    const copy = document.createElement("canvas");
+    copy.width = this.canvas.width;
+    copy.height = this.canvas.height;
+    const ctx = copy.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(this.canvas, 0, 0);
+    return copy;
+  }
+  setQuality(quality: Quality) {
+    this.quality = quality;
+    this.level = quality === "low" ? "low" : "high";
+    this.adaptive.reset(this.level);
+    this.applyQuality();
+  }
+  private applyQuality() {
+    const preset = QUALITY_PRESETS[this.level];
+    const ratio = pixelRatioFor(this.level, window.devicePixelRatio);
+    if (this.gl.getPixelRatio() !== ratio) {
+      this.gl.setPixelRatio(ratio);
+      this.gl.setSize(this.width, this.height, false);
+    }
+    const shadow = this.sun.shadow;
+    if (shadow.mapSize.x !== preset.shadowMap) {
+      shadow.mapSize.set(preset.shadowMap, preset.shadowMap);
+      shadow.map?.dispose();
+      shadow.map = null;
+    }
+  }
+  private autoQuality = (fps: number) => {
+    if (this.quality !== "auto") return;
+    const next = this.adaptive.sample(fps);
+    if (!next || next === this.level) return;
+    this.level = next;
+    this.applyQuality();
+    this.ui.onQuality?.(next);
+  };
   private dust(a: Float32Array, size: number, color: string, opacity: number) {
     const g = new T.BufferGeometry();
     g.setAttribute("position", new T.BufferAttribute(a, 3));
@@ -303,6 +351,18 @@ export class Stage {
     this.target = v(e.x, level, e.z);
     if (close) {
       this.followId = id;
+      if (travelMode(e.data) && e.data.groupId) {
+        const count = this.ui
+          .world()
+          .entities.filter((q) => q.data.groupId === e.data.groupId && visible(q)).length;
+        this.nextZoom = cap(
+          Math.min(this.camera.right * 2, this.camera.top * 3) /
+            Math.max(6.65, Math.sqrt(count) * size(e) * 4.1),
+          0.8,
+          3.2,
+        );
+        return;
+      }
       // Prefer a readable face and a clear line of sight through the canopy.
       const creatures = ["companion", "walker", "wing"].includes(e.role);
       const front = heading(e);
@@ -375,12 +435,9 @@ export class Stage {
     }
     this.ground = terrain(w);
     this.scene.add(this.ground);
-    this.snow = 0;
+    this.snow = sky(w).weather === "snow" ? 1 : 0;
     this.flashLight = 0;
-    this.green =
-      w.mode === "island"
-        ? ((this.ground.children[1] as T.Mesh).material as T.MeshStandardMaterial)
-        : undefined;
+    applySnow(this.ground, this.snow, 0);
     for (const m of this.actors.values()) m.dispose();
     this.actors.clear();
     this.home();
@@ -408,12 +465,13 @@ export class Stage {
     mix(this.hemi.groundColor, n, dusk, "#fff3da", "#ffb994", "#9ba1d7");
     this.hemi.intensity = (1.61 - 0.7 * n) * (1 - over * 0.21);
     this.sun.intensity = (2.33 - n * 1.59) * (1 - over * 1.38);
-    if (this.green) {
-      this.snow += ((air.weather === "snow" ? 1 : 0) - this.snow) * Math.min(dt * 0.6, 1);
-      this.green.color.setRGB(1 + this.snow * 0.22, 1, 1 + this.snow * 1.45);
-      this.green.emissive
-        .setRGB(0.36 * this.snow, 0.18 * this.snow, 0.48 * this.snow)
-        .multiplyScalar(1 - 0.76 * n);
+    const snowTarget = air.weather === "snow" ? 1 : 0;
+    const snowRate = snowTarget > this.snow ? 0.28 : 0.2;
+    this.snow += (snowTarget - this.snow) * Math.min(dt * snowRate, 1);
+    if (Math.abs(snowTarget - this.snow) < 0.001) this.snow = snowTarget;
+    applySnow(this.ground, this.snow, n);
+    for (const actor of this.actors.values()) {
+      applySnow(actor.figure.root, this.snow, n);
     }
     if (
       air.weather === "storm" &&
@@ -623,8 +681,11 @@ export class Stage {
       if (meshes.length) targets.push({ bounds, meshes });
     }
     const ray = new T.Raycaster(v(0, 0, 0), v(0, -1, 0), 0, 0.78);
-    for (const clump of this.ground.children) {
-      if (!clump.userData.scenery) continue;
+    const drifts = this.ground.userData.snowDrifts as T.Group | undefined;
+    const decorative: T.Object3D[] = [];
+    for (const clump of this.ground.children) if (clump.userData.scenery) decorative.push(clump);
+    if (drifts) decorative.push(...drifts.children);
+    for (const clump of decorative) {
       const pos = clump.position;
       clump.visible =
         !targets.length ||
@@ -640,13 +701,14 @@ export class Stage {
   private visibility = () => {
     cancelAnimationFrame(this.frame);
     this.rate.reset();
+    this.adaptive.clear();
     this.prev = performance.now();
     if (!document.hidden) this.frame = requestAnimationFrame(this.tick);
   };
   private tick = (now: number) => {
     if (document.hidden) return;
     this.frame = requestAnimationFrame(this.tick);
-    if (this.arrival === "done" && this.ui.waitingForSound?.()) {
+    if (this.arrival === "done" && this.ui.waitingForEntry?.()) {
       this.prev = now;
       return;
     }
@@ -677,6 +739,7 @@ export class Stage {
           this.ui.onError(msg, e.id, frame),
         );
         this.actors.set(e.id, a);
+        applySnow(a.figure.root, this.snow, n);
         if (!init) this.flash(e.id);
       }
       if (this.drag.preview) {
@@ -696,7 +759,23 @@ export class Stage {
       e = one(w, id),
       a = e ? this.actors.get(e.id) : undefined;
     if (this.followId && id !== this.followId) this.stopFollow();
-    if (this.followId && a && e) this.target = v(a.x, a.y + lib[visual(e)].height * a.s * 0.51, a.z);
+    if (this.followId && a && e) {
+      this.target = v(a.x, a.y + lib[visual(e)].height * a.s * 0.51, a.z);
+      if (travelMode(e.data) && e.data.groupId) {
+        // Track a nearby group from broadside. Follow the interpolated actors,
+        // not their next simulation positions or a member dragged far away.
+        let count = 1;
+        for (const q of w.entities) {
+          if (q === e || q.data.groupId !== e.data.groupId || !visible(q)) continue;
+          const peer = this.actors.get(q.id);
+          if (!peer || Math.hypot(peer.x - a.x, peer.z - a.z) > 5.5) continue;
+          this.target.add(v(peer.x, peer.y + lib[visual(q)].height * peer.s * 0.51, peer.z));
+          count++;
+        }
+        this.target.divideScalar(count);
+        this.azimuth = Math.atan2(this.target.x, this.target.z);
+      }
+    }
     if (this.azimuth !== undefined) {
       const off = this.camera.position.clone().sub(this.controls.target);
       const az = Math.atan2(off.x, off.z),
@@ -750,8 +829,10 @@ export class Stage {
       u.camWorld.value.copy(this.camera.matrixWorld);
     }
     this.batches.render(this.gl, this.scene, this.camera, this.actors);
-    if (init || !speed) this.rate.reset();
-    else this.rate.sample(performance.now(), this.ui.onSlow);
+    if (init || !speed) {
+      this.rate.reset();
+      this.adaptive.clear();
+    } else this.rate.sample(performance.now(), this.ui.onSlow, this.autoQuality);
     if (this.ui.onFirstScene && this.arrival === "initial") {
       this.arrival = "loading";
       const loads = Array.from(this.actors.values(), (actor) => actor.figure.loaded);
@@ -777,6 +858,17 @@ export class Stage {
         if (piece) top = Math.max(top, piece.y + lib[piece.kind].height * piece.s);
       }
       const p = v(pin.x, top + 0.1, pin.z).project(this.camera);
+      if (this.followId && e?.data.groupId && travelMode(e.data) && !this.drag.active) {
+        for (const q of w.entities) {
+          if (q.data.groupId !== e.data.groupId || !visible(q)) continue;
+          const peer = this.actors.get(q.id);
+          if (!peer || Math.hypot(peer.x - pin.x, peer.z - pin.z) > 5.5) continue;
+          const above = v(peer.x, peer.y + peer.s * lib[peer.kind].height + 0.14, peer.z).project(
+            this.camera,
+          );
+          if (Math.abs(above.x - p.x) * this.width < 360) p.y = Math.max(p.y, above.y);
+        }
+      }
       const floor = v(pin.x, pin.y, pin.z).project(this.camera);
       this.ui.project({
         id: pin.key,

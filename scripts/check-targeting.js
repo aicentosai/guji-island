@@ -23,6 +23,9 @@ async (page) => {
       start() {
         this.onresult({ results: [{ 0: { transcript: "Name it Plum." }, isFinal: true }] });
       }
+      stop() {
+        this.onend();
+      }
       abort() {}
     };
   });
@@ -77,7 +80,7 @@ async (page) => {
   await send("Name it Peachy.");
   await target.filter({ hasText: "Peachy" }).waitFor();
   await button("用英语听写").click();
-  await button("同意并开始听写").click();
+  await button("仅用浏览器听写").click();
   await page.mouse.click(90, 300);
   await button("结束并发送").click();
   await target.filter({ hasText: "Plum" }).waitFor();
@@ -103,7 +106,8 @@ async (page) => {
   await page.locator(".shelf-body .values").scrollIntoViewIfNeeded();
   await button("对它下指令").click();
   if (!(await input.isVisible()) || !(await target.isVisible())) throw Error("Missing mobile input");
-  await button("英语指令示例").click();
+  await button("英语助手").click();
+  await page.locator(".more-commands > summary").click();
   await page.getByText("Make it bigger.", { exact: true }).click();
   if ((await input.inputValue()) !== "Make it bigger.") throw Error("Missing targeted example");
   await button("发送").click();

@@ -3,7 +3,6 @@ import { Programs } from "./Programs";
 import { lite } from "../edition";
 import { ArrowRight, Feather, Pencil, Trash2, Wrench } from "lucide-react";
 import { explain } from "../repair/explain";
-import { StudyEntry } from "./Learning";
 import { useState } from "react";
 import { blank } from "../bridge/protocol";
 import type { Game } from "../engine/game";
@@ -11,6 +10,7 @@ import { hints, MAX_CUSTOM, seasons } from "../engine/library";
 import type { Recipe } from "../engine/types";
 import { clock, MAX_OBJECTS, one } from "../engine/types";
 import { gotoInput, section } from "./Atlas";
+import { Shortcuts } from "./ShortcutHelp";
 function Toggle({ on, label, toggle }: { on: boolean; label: string; toggle: () => void }) {
   return (
     <button role="switch" aria-label={label} aria-checked={on} onClick={toggle} className="switch">
@@ -201,79 +201,6 @@ export function Laws({ g }: { g: Game }) {
     </>
   );
 }
-export function Chat({ g }: { g: Game }) {
-  return (
-    <>
-      {[...(g.active ? [g.active] : []), ...g.queue].map((j, i) => (
-        <div key={i} className="paper">
-          <div className="split">
-            <b>{j.label}</b>
-            <button className="link" onClick={() => g.cancel(j)}>
-              取消
-            </button>
-          </div>
-          <p>{j.text || j.heard || "语音创作"}</p>
-        </div>
-      ))}
-      {g.book.unfinished?.length ? (
-        <>
-          {section("未完成的创作")}
-          {g.book.unfinished.map((d) => (
-            <div className="paper unfinished" key={d.id}>
-              <p lang="en">{d.request}</p>
-              <div className="split">
-                <button className="link" onClick={() => g.repair.open(d)}>
-                  <Wrench size={14} />
-                  修复
-                </button>
-                <button
-                  className="link"
-                  onClick={() => {
-                    g.dismiss();
-                    gotoInput(g, d.request);
-                  }}
-                >
-                  改写
-                </button>
-                <button className="link danger" onClick={() => g.repair.discard(d)}>
-                  丢弃草稿
-                </button>
-              </div>
-            </div>
-          ))}
-        </>
-      ) : null}
-      <div className="split chat-section">
-        <h3>最近对话</h3>
-        <button className="link" onClick={() => g.panel("events", true)}>
-          操作记录 <ArrowRight size={15} />
-        </button>
-      </div>
-      {!g.w.archive.length && (
-        <p>试着用英语描述你想看见的事物、制定一条法则，或者问问咕叽。点开语音对话可以听原声。</p>
-      )}
-      {g.w.archive
-        .slice()
-        .reverse()
-        .map((item, i) => (
-          <StudyEntry
-            key={
-              g.book.id +
-              "-" +
-              item.time +
-              "-" +
-              (g.w.archive.length - i) +
-              "-" +
-              item.request.slice(0, 42)
-            }
-            g={g}
-            item={item}
-            index={i}
-          />
-        ))}
-    </>
-  );
-}
 export function Help({ g }: { g: Game }) {
   return (
     <>
@@ -324,7 +251,7 @@ export function Help({ g }: { g: Game }) {
       </div>
       {section("把一句话录成短片")}
       <p>
-        打开「对话记录」，点原句旁的「回放」。拖进度条找高光，点「定格这一刻」让镜头环绕。选好横竖屏、声音和字幕，点「录制视频」，完成后点「保存」。
+        展开对话，点原句下方的「回放」。拖进度条找高光，点「定格这一刻」让镜头环绕。选好横竖屏、声音和字幕，点「录制视频」，完成后点「保存」。
       </p>
       <p>
         回放在副本里进行，不会暂停主世界或再次请求
@@ -337,13 +264,14 @@ export function Help({ g }: { g: Game }) {
       <p>
         也可以用英语为某个动作约定一句口令。成功登记在法则里的口令，可以直接说或点文字触发。暂停状态下，时间类效果会等到播放后再执行。
       </p>
-      <p>鼠标悬停或长按图标可以查看用途。点沉浸模式按钮隐藏界面，再点原处或按 Esc 返回。</p>
-      {section("英语助手")}
       <p>
-        点输入栏旁的英语助手，查看灵感或把中文翻成英语。中文不能直接控制世界。点「跟着说」，把提示放在麦克风旁边。游戏会听你自己说出的内容。
+        鼠标悬停或长按图标可以查看用途。点沉浸模式按钮隐藏界面，再点原处或按 Esc 返回。点右下角相机可保存当前画面，隐藏界面后拍会更干净；图片只在本机生成，不会上传。
       </p>
+      <Shortcuts />
+      {section("英语助手")}
+      <p>打开英语助手，点耳机练习听读，或把中文翻译成英语。点「跟着说」会显示提词，等你自己开口。</p>
       <p>
-        对话记录保留你的原话或语音转写、自然说法和关键搭配。点词组旁的书签收藏。朗读在本机合成，开始录音时会自动停下。
+        点输入框上方的箭头展开对话，核对原话或语音转写。点「自然表达」查看建议和关键搭配，点书签收藏词组。朗读在本机合成，开始录音时会自动停下。
       </p>
       {section("本机与 AI")}
       <p>

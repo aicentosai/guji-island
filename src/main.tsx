@@ -5,12 +5,13 @@ import { restoreConnection } from "./bridge/browserAI";
 import { silence } from "./bridge/reader";
 import "./ui/theme.css";
 import { lite } from "./edition";
-import { Commands, LocalHistory, LiteHelp } from "./ui/Lite";
+import { LiteHelp } from "./ui/Lite";
 import { WorldMap } from "./ui/WorldMap";
 import { ArrowLeft, Pause, Sunrise, X } from "lucide-react";
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -24,7 +25,7 @@ import { clock } from "./engine/types";
 import { installLayoutMode } from "./layout-mode";
 import { Species } from "./ui/Collection";
 import { Atlas, Detail } from "./ui/Atlas";
-import { Chat, Help, Laws } from "./ui/Book";
+import { Help, Laws } from "./ui/Book";
 import { Events, TracePanel } from "./ui/Chronicle";
 import { English } from "./ui/Learning";
 import "./ui/learning.css";
@@ -32,19 +33,22 @@ import { Composer } from "./ui/Composer";
 import { Repair } from "./ui/Repair";
 import "./ui/repair.css";
 import { Tooltip } from "./ui/Tooltip";
+import { CaptureDialog, type CaptureTab } from "./ui/Capture";
+import { shortcutTabs } from "./ui/shortcuts";
 import { Btn, labels, Scene, Tools, Top, ViewTools } from "./ui/controls";
 import "./ui/panel.css";
 import "./ui/small.css";
 import "./ui/interaction.css";
+import "./ui/chat.css";
 import { Climate } from "./ui/Weather";
 import { Time, Worlds } from "./ui/Worlds";
 import "./ui/home.css";
 installLayoutMode();
 const g = new Game();
-const Film = lite ? null : lazy(() => import("./ui/Film"));
+const Film = lazy(() => import("./ui/Film"));
 const panels = {
   objects: Atlas,
-  english: lite ? Commands : English,
+  english: English,
   laws: Laws,
   events: Events,
   trace: TracePanel,
@@ -52,16 +56,15 @@ const panels = {
   timeline: Time,
   worlds: Worlds,
   sky: Climate,
-  log: lite ? LocalHistory : Chat,
   help: lite ? LiteHelp : Help,
   species: Species,
 };
-function Panel({ tab }: { tab: Exclude<Tab, "map"> }) {
+function Panel({ tab }: { tab: Exclude<Tab, "map" | "log"> }) {
   const Body = panels[tab];
   const pane = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (pane.current) pane.current.scrollTop = 0;
-  }, [tab, g.event, g.selected]);
+  }, [tab, g.event, g.selected, g.lessonTab]);
   return (
     <aside inert={g.hidden} className={"shelf shell tab-" + tab} aria-label={labels[tab]}>
       <div className="pane-head">
@@ -123,6 +126,19 @@ function ConfirmRemoval({ job }: { job: Task }) {
 function App() {
   useSyncExternalStore(g.subscribe, g.value);
   const [editing, setEditing] = useState(false);
+  const [capture, setCapture] = useState<{
+    source: HTMLCanvasElement;
+    tab: CaptureTab;
+  }>();
+  const openCapture = useCallback((tab: CaptureTab = "photo") => {
+    if (g.recording || g.switching || g.arriving) return;
+    if (document.querySelector(".capture-recording")) return;
+    const canvas = g.stage?.gl.domElement;
+    if (!canvas) return g.toast("画面还没有准备好，请稍候再试。");
+    setCapture({ source: canvas, tab });
+  }, []);
+  const takePhoto = useCallback(() => openCapture("photo"), [openCapture]);
+  const openClip = useCallback(() => openCapture("clip"), [openCapture]);
   const canEdit =
     !g.hidden &&
     !g.switching &&
@@ -137,7 +153,11 @@ function App() {
   }, [canEdit]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (document.querySelector("dialog[open]")) return;
+      const open = document.querySelector("dialog[open]");
+      const recordingClip = !!open?.classList.contains("capture-recording");
+      if (open && !recordingClip) return;
+      if (recordingClip && e.key === "Escape") return;
+      if (g.status !== "ready") return;
       if (g.tab === "map" || g.repair.issue || g.reel || g.active?.removal) return;
       if (g.dragging) {
         if (e.key === "Escape") {
@@ -158,21 +178,101 @@ function App() {
         else if (g.replyTo) g.cancelReply();
         else g.select();
         g.notify();
+        return;
       }
+      const target = e.target;
       if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable) ||
         e.isComposing
       )
         return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        if (e.shiftKey) g.redo();
-        else g.undo();
+      if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === "z") {
+          e.preventDefault();
+          if (e.shiftKey) g.redo();
+          else g.undo();
+          return;
+        }
+        if (k === "y" && !e.shiftKey) {
+          e.preventDefault();
+          g.redo();
+          return;
+        }
+      }
+      const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+      if (plain) {
+        if (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") {
+          if (g.stage) {
+            e.preventDefault();
+            if (e.key === "+" || e.key === "=") g.stage.zoom(1.3);
+            else g.stage.zoom(0.77);
+          }
+          return;
+        }
+        if (!e.repeat) {
+          if (e.key === "?") {
+            e.preventDefault();
+            if (g.hidden) {
+              g.hidden = false;
+              g.notify();
+            }
+            g.panel(g.tab === "help" ? undefined : "help");
+            return;
+          }
+          const k = e.key.toLowerCase();
+          if (k === "h") {
+            if (g.stage) {
+              e.preventDefault();
+              g.stage.home();
+            }
+            return;
+          }
+          if (k === "e") {
+            if (g.recording || g.switching || g.moving || g.replyTo) return;
+            e.preventDefault();
+            if (g.hidden) {
+              g.hidden = false;
+              g.notify();
+            }
+            if (!editing) {
+              g.panel();
+              g.toast("拖动物体或名字平移，拖 ↕ 调高度。");
+            }
+            setEditing(!editing);
+            return;
+          }
+          if (k === "p") {
+            if (g.recording || g.switching || g.arriving) return;
+            e.preventDefault();
+            takePhoto();
+            return;
+          }
+          if (k === "v") {
+            if (g.recording || g.switching || g.arriving) return;
+            e.preventDefault();
+            openClip();
+            return;
+          }
+          const tab = shortcutTabs[k as keyof typeof shortcutTabs];
+          if (tab) {
+            e.preventDefault();
+            if (g.hidden) {
+              g.hidden = false;
+              g.notify();
+            }
+            g.panel(tab);
+            return;
+          }
+        }
       }
       if (
+        plain &&
         e.code === "Space" &&
-        !(e.target instanceof Element && e.target.closest("button, summary, select, a"))
+        !(target instanceof Element && target.closest("button, summary, select, a"))
       ) {
         e.preventDefault();
         if (g.speed) g.pause();
@@ -181,7 +281,7 @@ function App() {
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [editing]);
+  }, [editing, takePhoto, openClip]);
   if (g.status !== "ready")
     return (
       <div className="landing">
@@ -202,7 +302,7 @@ function App() {
   return (
     <main
       className={
-        (g.tab && g.tab !== "map" ? "inspecting " : "") +
+        (g.tab && g.tab !== "map" && g.tab !== "log" ? "inspecting " : "") +
         (g.moving ? "placing " : "") +
         (g.dragging ? "dragging " : "") +
         (g.hidden ? "clean" : "")
@@ -215,7 +315,7 @@ function App() {
         {g.performanceMonitor && !g.hidden && !g.arriving && !g.reel && g.tab !== "map" && (
           <PerformanceMonitor key={g.book.id} g={g} />
         )}
-        <ViewTools g={g} />
+        <ViewTools g={g} onCapture={takePhoto} />
         {!g.hidden && (
           <>
             <Top g={g} />
@@ -243,12 +343,22 @@ function App() {
       </div>
       {!lite && g.repair.issue && <Repair g={g} />}
       {g.active?.removal && <ConfirmRemoval job={g.active} />}
-      {Film && g.reel && (
+      {capture && (
+        <CaptureDialog
+          g={g}
+          source={capture.source}
+          initialTab={capture.tab}
+          close={() => setCapture(undefined)}
+        />
+      )}
+      {g.reel && (
         <Suspense fallback={<div className="toast">正在打开回放…</div>}>
           <Film g={g} line={g.reel} />
         </Suspense>
       )}
-      {g.tab && (g.tab === "map" ? lite && <WorldMap g={g} /> : <Panel key={g.tab} tab={g.tab} />)}
+      {g.tab &&
+        g.tab !== "log" &&
+        (g.tab === "map" ? lite && <WorldMap g={g} /> : <Panel key={g.tab} tab={g.tab} />)}
     </main>
   );
 }

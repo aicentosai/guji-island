@@ -1,16 +1,24 @@
+import { picture } from "../collection";
 import { SoundOptions } from "./Sound";
-import { Programs } from "./Programs";
-import { Listen } from "./Reader";
-import { useConnection } from "../bridge/browserAI";
-import { ArrowRight, BookOpen, ExternalLink, Shapes } from "lucide-react";
+import {
+  ArrowRight,
+  CloudRain,
+  ExternalLink,
+  Maximize2,
+  Minimize2,
+  PaintBucket,
+  Shapes,
+} from "lucide-react";
 import type { Game } from "../engine/game";
-import { one, stamp } from "../engine/types";
 import { gotoInput, section } from "./Atlas";
+import { Shortcuts } from "./ShortcutHelp";
 
 const commands = [
-  ["Add a sky whale.", "让星空鲸游到岛上空"],
-  ["Add an elephant.", "请一只小象上岛"],
+  ["Add a sky whale.", "召唤星空鲸"],
+  ["Add an elephant.", "请小象上岛"],
   ["Make it rain.", "下一场雨"],
+  ["Add a school of fish.", "让小鱼结群游动"],
+  ["Add a flock of birds.", "让飞鸟结伴飞行"],
   ["Make it sunny.", "让天放晴"],
   ["Make it night.", "看看岛上的夜晚"],
   ["Next day.", "推演到明天早上"],
@@ -22,84 +30,41 @@ const targeted = [
   ["Make it blue.", "把它变成蓝色"],
 ];
 
-export function Commands({ g }: { g: Game }) {
-  const selected = one(g.w, g.selected);
-  const rows = (items: string[][]) =>
-    items.map(([en, cn]) => (
-      <button key={en} className="row" onClick={() => gotoInput(g, en)}>
-        <div>
-          <b lang="en">{en}</b>
-          <small>{cn}</small>
-        </div>
-        <ArrowRight size={16} />
-      </button>
-    ));
-  return (
-    <>
-      {selected && (
-        <>
-          {section("已选中 " + selected.name)}
-          <p>点一句填入输入框，按回车或点箭头执行。</p>
-          {rows(targeted)}
-          {section("整个世界")}
-        </>
-      )}
-      <Programs g={g} />
-      <p>点一句填入输入框，也可以把物种换成造物库里的英文名。</p>
-      {rows(commands)}
-      {!selected && (
-        <p>
-          先点选岛上的物体，再说 <em>Make it bigger.</em> 就能把它变大。
-        </p>
-      )}
-      <button className="action wide" onClick={() => g.panel("species")}>
-        <Shapes size={17} />
-        打开造物库
-      </button>
-      <button className="link" onClick={() => g.panel("help")}>
-        轻量版游玩指南
-      </button>
-    </>
-  );
+export function basicExamples(selected: boolean) {
+  const icons = selected
+    ? [<Maximize2 />, <Minimize2 />, <PaintBucket />]
+    : [<img src={picture("whale")} alt="" />, <img src={picture("elephant")} alt="" />, <CloudRain />];
+  return (selected ? targeted : commands.slice(0, 3)).map(([en, cn], i) => ({
+    en,
+    cn,
+    art: (
+      <i className="phrase-art" aria-hidden="true">
+        {icons[i]}
+      </i>
+    ),
+  }));
 }
 
-export function LocalHistory({ g }: { g: Game }) {
-  const connection = useConnection();
+export function Commands({ g, basic }: { g: Game; basic: boolean }) {
+  const rows = basic
+    ? commands.slice(g.selected ? 0 : 3)
+    : g.selected
+      ? [...targeted, ...commands]
+      : commands;
   return (
     <>
-      <button className="action wide" onClick={() => g.panel("english")}>
-        <BookOpen size={17} />
-        试试英语指令
-      </button>
-      {section("最近对话")}
-      {!g.w.archive.length && (
-        <p>
-          试试输入 <em>Make it rain.</em>，看看谁会先跑去躲雨。
-        </p>
-      )}
-      {g.w.archive
-        .slice()
-        .reverse()
-        .map((line, i) => (
-          <article className="paper" key={i}>
-            <small>{stamp(line.time)}</small>
-            <div lang="en">
-              <b>{line.request}</b>
-            </div>
-            <p lang="en">{line.answer}</p>
-            {line.cn && <span>{line.cn}</span>}
-            <div className="split">
-              <Listen g={g} text={line.answer} label="朗读回答" />
-              {connection && line.replyOnly && (
-                <button className="link" onClick={() => gotoInput(g, g.draft, line)}>
-                  回复咕叽
-                </button>
-              )}
-            </div>
-          </article>
-        ))}
-      <button className="link" onClick={() => g.panel("events", true)}>
-        查看操作记录 <ArrowRight size={15} />
+      {rows.map(([en, cn]) => (
+        <button key={en} className="row" onClick={() => gotoInput(g, en)}>
+          <div>
+            <b lang="en">{en}</b>
+            <small>{cn}</small>
+          </div>
+          <ArrowRight size={16} />
+        </button>
+      ))}
+      <button className="action wide pale" onClick={() => g.panel("species")}>
+        <Shapes size={17} />
+        打开造物库
       </button>
     </>
   );
@@ -113,9 +78,13 @@ export function LiteHelp({ g }: { g: Game }) {
         输入 <em>Add a sky whale.</em>，让一只星空鲸游到你的小岛上空。
       </p>
       <button className="action wide" onClick={() => g.panel("english")}>
-        看看英语指令 <ArrowRight size={16} />
+        打开英语助手 <ArrowRight size={16} />
       </button>
       <p>鼠标悬停或长按图标可以查看用途。点沉浸模式按钮隐藏界面，再点原处或按 Esc 返回。</p>
+      <p>
+        点例句填入输入框，点耳机展开听读练习。点输入框上方的箭头展开对话，点「自然表达」查看建议，点书签收藏词组。启用自己的 AI
+        模型后，还能翻译中文、换一组灵感和整理表达。
+      </p>
       {section("岛上的声音")}
       <SoundOptions />
       {section("让岛上热闹起来")}
@@ -131,6 +100,7 @@ export function LiteHelp({ g }: { g: Game }) {
         拖动旋转视角，滚轮或双指缩放。点「编辑」后才能拖动物体或名字，拖 ↕ 调高度，点「完成」退出。
         「时光」可以从过去的时刻分出新世界。
       </p>
+      <Shortcuts />
       {section("世界保存在这里")}
       <p>
         点左上角切换世界，选择「新建」创建世界，或在「世界备份」里导入和导出。存档只在这个网址的当前浏览器中，隐私模式退出、清除网站数据或浏览器回收空间都可能导致丢失。请定期导出备份。
@@ -142,7 +112,7 @@ export function LiteHelp({ g }: { g: Game }) {
       <p>
         点麦克风说英语，说完点方块结束并发送，点 ×
         取消。点喇叭听英语。固定提示可直接播放，动态英文首次播放时可选择云端或浏览器朗读。听写可能联网。点星光配置自己的
-        AI 接口，自由创作可能产生费用。想录制回放可安装开源完整版。
+        AI 接口，自由创作可能产生费用。对话记录里可回放创作并导出带字幕的短片，回放不会重新调用模型，也不会改动当前世界。
       </p>
       <p>
         AI

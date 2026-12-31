@@ -1,6 +1,8 @@
+import { Chat, ChatPortrait } from "./Chat";
 import { AISettings } from "./AISettings";
 import { Dictation } from "./Dictation";
-import { useConnection } from "../bridge/browserAI";
+import { dialogue, followUpLimit, setDialogue } from "../engine/dialogue";
+import { useConnection, usingSite } from "../bridge/browserAI";
 import { lite } from "../edition";
 import {
   ArrowUp,
@@ -8,8 +10,8 @@ import {
   ChevronRight,
   Crosshair,
   MousePointer2,
+  ChevronUp,
   Reply,
-  Languages,
   LoaderCircle,
   Mic,
   Sparkles,
@@ -25,6 +27,7 @@ import { cueCaption, silence } from "../bridge/reader";
 import { Listen } from "./Reader";
 import { acceptRemoval, keepObject, type Game, type Task } from "../engine/game";
 import { one } from "../engine/types";
+import { clean } from "../engine/properties";
 import { gotoInput } from "./Atlas";
 import { Btn } from "./controls";
 function Answers({ g }: { g: Game }) {
@@ -36,13 +39,12 @@ function Answers({ g }: { g: Game }) {
     if (!g.arriving && !g.recording && enabled) return cueCaption(w.en);
   }, [w.en, g.arriving, g.recording, mode, enabled]);
   const recent = g.w.archive.at(-1);
-  const review = recent && recent.origin !== "control" && recent.answer === w.en && w.no === 0;
+  const review = recent && recent.origin !== "control" && recent.answer === clean(w.en, 500);
   const connection = useConnection();
   const quote = (!lite || connection) && review && recent.replyOnly ? recent : undefined;
   const open = () => {
     if (g.reportKey) g.panel("events");
     else if (w.no) g.seen(w.no);
-    else if (quote) g.review();
     else g.panel("log");
   };
   return (
@@ -53,40 +55,45 @@ function Answers({ g }: { g: Game }) {
         aria-label="找到咕叽"
         className="portrait"
       >
-        <img src="/guji.png" alt="咕叽" />
+        <ChatPortrait />
       </button>
       <button
         className="lines"
         onClick={open}
         data-tip={g.reportKey ? "查看一夜变化" : w.no ? "查看原因" : "查看对话"}
       >
+        {review && recent.origin === "voice" && (
+          <span className="chat-echo" role="status" aria-label={"已识别 " + recent.request}>
+            <Mic size={13} />
+            <span lang="en">{recent.request}</span>
+          </span>
+        )}
         <strong lang="en">{w.en}</strong>
         {g.cn && <span>{w.cn}</span>}
         {g.reportKey && <span className="report-cta">看看推演结果 ↗</span>}
       </button>
-      {quote ? (
+      {quote && (
         <button className="compare" onClick={() => gotoInput(g, g.draft, quote)}>
           <Reply size={14} />
           回复
         </button>
-      ) : (
-        !lite &&
-        review && (
-          <button className="compare" type="button" data-tip="对照本次表达" onClick={g.review}>
-            <BookOpen size={14} />
-            对照
-          </button>
-        )
       )}
       <Listen g={g} label="听咕叽说" text={w.en} />
-      <Btn
-        icon={Languages}
-        label={g.cn ? "隐藏中文" : "显示中文"}
-        fire={g.toggleChinese}
-        pressed={g.cn}
-        size={17}
-      />
+      <ExpandChat g={g} />
     </div>
+  );
+}
+function ExpandChat({ g }: { g: Game }) {
+  return (
+    <button
+      className="tool expand-chat"
+      aria-label="展开对话"
+      data-tip="展开对话"
+      aria-expanded={false}
+      onClick={() => g.panel("log")}
+    >
+      <ChevronUp size={18} />
+    </button>
   );
 }
 function JobLine({ g, j }: { g: Game; j: Task }) {
@@ -103,14 +110,16 @@ function JobLine({ g, j }: { g: Game; j: Task }) {
         <b>
           {j.label} · {s} 秒{g.queue.length ? " · 等待 " + g.queue.length : ""}
         </b>
-        <span>
+        <span role="status">
           {target && target.name + " · "}
-          {j.heard || j.text || "原声创作"}
+          {j.voice && (j.heard || j.text) && "已识别 · "}
+          {j.heard || j.text || "语音已发送"}
         </span>
       </button>
       <button onClick={() => g.cancel(j)} className="cancel-creation">
         取消
       </button>
+      <ExpandChat g={g} />
     </div>
   );
 }
@@ -264,6 +273,14 @@ export function Composer({ g }: { g: Game }) {
     }
   };
   const reply = g.replyTo;
+  const session = dialogue(reply);
+  const latest = g.w.archive.at(-1);
+  useLayoutEffect(() => {
+    if (session && session.connectionId !== connection?.id) {
+      g.replyTo = undefined;
+      g.toast("AI 已切换，连续对话已结束。");
+    }
+  }, [g, session, connection?.id]);
   const target = one(g.w, rec ? speakingTo.current : reply ? reply.selected : g.selected);
   const removalQuestion =
     reply &&
@@ -274,7 +291,7 @@ export function Composer({ g }: { g: Game }) {
     ref.current?.focus();
   };
   return (
-    <div className="composer">
+    <div className={g.tab === "log" ? "composer chatting" : "composer"}>
       <div className="feedback" role="status" aria-atomic="true">
         {g.note && (
           <div className="toast" key={g.note.timer}>
@@ -284,6 +301,7 @@ export function Composer({ g }: { g: Game }) {
           </div>
         )}
       </div>
+      {g.tab === "log" && <Chat g={g} key={g.book.id} />}
       {g.moving ? (
         <div className="moving shell">
           点击画面放置 {one(g.w, g.selected)?.name}
@@ -298,7 +316,12 @@ export function Composer({ g }: { g: Game }) {
         </div>
       ) : g.error ? (
         <div className="warning shell" role="alert">
-          <span>{g.error}</span>
+          <span>
+            {g.failed?.voice && (g.failed.heard || g.failed.text) && (
+              <b className="failed-echo">已识别 · {g.failed.heard || g.failed.text}</b>
+            )}
+            {g.error}
+          </span>
           {!lite && g.failed && (!g.repair.notice || g.repair.notice.kind === "draft") && (
             <>
               <button onClick={() => retry(true)}>改写</button>
@@ -310,13 +333,40 @@ export function Composer({ g }: { g: Game }) {
               修复
             </button>
           )}
+          {g.tab !== "log" && !rec && <ExpandChat g={g} />}
           <Btn icon={X} label="收起提示" fire={g.dismiss} size={16} />
         </div>
       ) : reply ? (
         <div className="rehearsal shell reply-context">
           <div>
-            <small>回复咕叽 · {rec ? "正在听你说" : "用英语打字或说话"}</small>
-            <strong lang="en">{reply.answer}</strong>
+            <small>
+              {session ? `连续对话 · 第 ${session.earlier.length + 1}/${followUpLimit} 次` : "回复咕叽"}
+              {rec && " · 正在听你说"}
+            </small>
+            <strong lang="en">
+              {reply.answer}
+              {session && g.cn && latest?.answer === reply.answer && latest.request === reply.request && (
+                <span lang="zh">{latest.cn}</span>
+              )}
+            </strong>
+            {!rec && (lite ? connection : service && !offline) && (
+              <label className="follow-up">
+                <input
+                  type="checkbox"
+                  aria-label="连续对话"
+                  aria-describedby="dialogue-scope"
+                  checked={!!session}
+                  onChange={(e) => {
+                    setDialogue(reply, e.currentTarget.checked, connection?.id);
+                    g.notify();
+                  }}
+                />
+                <span id="dialogue-scope">
+                  {!session && `连续对话 ${followUpLimit} 次 · `}
+                  {usingSite() ? "向本站 AI 发送原问题和上轮问答" : "向当前 AI 发送本段问答"}
+                </span>
+              </label>
+            )}
             {removalQuestion && !rec && !g.draft && (
               <div className="reply-suggestions">
                 <button onClick={() => suggest(acceptRemoval)}>同意并继续</button>
@@ -324,9 +374,12 @@ export function Composer({ g }: { g: Game }) {
               </div>
             )}
           </div>
-          {!rec && <Btn icon={X} label="取消回复" size={16} fire={g.cancelReply} />}
+          {g.tab !== "log" && !rec && <ExpandChat g={g} />}
+          {!rec && (
+            <Btn icon={X} label={session ? "结束连续对话" : "取消回复"} size={16} fire={g.cancelReply} />
+          )}
         </div>
-      ) : g.active ? (
+      ) : g.tab === "log" ? null : g.active ? (
         <JobLine g={g} j={g.active} key={g.active.start} />
       ) : g.rehearsal ? (
         <div className="rehearsal shell">
@@ -338,6 +391,7 @@ export function Composer({ g }: { g: Game }) {
             <>
               <Listen g={g} text={g.rehearsal} />
               <Listen g={g} text={g.rehearsal} slow />
+              <ExpandChat g={g} />
               <Btn
                 icon={X}
                 label="收起提词"
@@ -458,13 +512,13 @@ export function Composer({ g }: { g: Game }) {
             />
             <button
               className={lite ? "open-helper command-list" : "open-helper"}
-              aria-label={lite ? "英语指令示例" : "英语助手"}
-              data-tip={lite ? "英语指令示例" : "英语助手"}
+              aria-label="英语助手"
+              data-tip="英语助手"
               onClick={() => g.panel(g.tab === "english" ? undefined : "english")}
               aria-pressed={g.tab === "english"}
             >
               <BookOpen size={17} />
-              <span>{lite ? "指令" : "英语助手"}</span>
+              <span>英语助手</span>
             </button>
             {lite ? (
               <AISettings g={g} />

@@ -1,4 +1,5 @@
 import { StorageSettings } from "./StorageSettings";
+import { EngineVersion } from "./EngineVersion";
 import { VoicePrivacy } from "./VoiceTracks";
 import { AISettings } from "./AISettings";
 import { lite } from "../edition";
@@ -11,13 +12,20 @@ import {
   CloudSun,
   Download,
   GitBranch,
+  Globe2,
+  HardDrive,
   History,
   Leaf,
   MapPinned,
+  MessageCircle,
+  Monitor,
   Plus,
+  Settings2,
   Sparkles,
+  Trash2,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Game } from "../engine/game";
 import { BACKUP_APP } from "../engine/backup";
 import { capture, getTake } from "../engine/storage";
@@ -123,7 +131,7 @@ async function saveCopy(g: Game) {
           version: [book.world, ...replays.flatMap((r) => (r ? [r.before, r.after] : []))].some(
             (w) =>
               w.programs?.length ||
-              w.entities.some((e) => e.mind || e.data.autonomy || e.data.body === "dynamic"),
+              w.entities.some((e) => e.hunt || e.mind || e.data.autonomy || e.data.body === "dynamic"),
           )
             ? 2
             : 1,
@@ -184,9 +192,75 @@ function Backup({ g }: { g: Game }) {
   );
 }
 
+function DeleteWorld({
+  g,
+  world,
+  close,
+}: {
+  g: Game;
+  world: { id: string; title: string; current: boolean };
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return createPortal(
+    <dialog
+      className="repair"
+      ref={dialog}
+      aria-labelledby="delete-world-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) close();
+      }}
+      onClick={(e) => {
+        if (e.target !== e.currentTarget || busy) return;
+        const b = e.currentTarget.getBoundingClientRect();
+        if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom)
+          close();
+      }}
+    >
+      <div className="repair-heading">
+        <h2 id="delete-world-title">删除「{world.title}」？</h2>
+      </div>
+      <div className="repair-content">
+        <p>这个世界的存档、时间线、快照和书签会一起删除，无法恢复。</p>
+        <p>只被这个世界使用的回放和录音也会清理；仍被其他世界或快照使用的媒体会保留。</p>
+        <p>
+          造物库、法则库和其他世界不受影响。
+          {world.current
+            ? "删除前建议先在「世界备份」里导出。这是当前世界，删除后会打开最近保存的其他世界；没有其他世界时会新建一座小岛。"
+            : "如需保留，请先切换到该世界，在「世界备份」导出后再删除。"}
+        </p>
+      </div>
+      <div className="repair-actions">
+        <button className="action pale" disabled={busy} onClick={close}>
+          取消
+        </button>
+        <button
+          className="action danger"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void g.deleteWorld(world.id).finally(close);
+          }}
+        >
+          {busy ? "正在删除…" : "删除世界"}
+        </button>
+      </div>
+    </dialog>,
+    document.body,
+  );
+}
+
 function WorldList({ g }: { g: Game }) {
   const [editing, edit] = useState(false);
   const [title, setTitle] = useState(g.w.name);
+  const [removing, setRemoving] = useState<{ id: string; title: string; current: boolean }>();
   const others = g.metas.filter((m) => m.id !== g.book.id);
   return (
     <>
@@ -209,6 +283,15 @@ function WorldList({ g }: { g: Game }) {
             }}
           >
             <Pencil size={16} />
+          </button>
+          <button
+            className="ghost world-delete"
+            aria-label="删除当前世界"
+            data-tip="删除当前世界"
+            disabled={g.switching}
+            onClick={() => setRemoving({ id: g.book.id, title: g.w.name, current: true })}
+          >
+            <Trash2 size={16} />
           </button>
         </div>
         {editing && (
@@ -241,23 +324,34 @@ function WorldList({ g }: { g: Game }) {
           {section("切换世界与分支")}
           <p>切换世界会取消未完成的创作。</p>
           {others.map((m) => (
-            <button
-              className="row"
-              key={m.id}
-              data-tip="切换世界"
-              disabled={g.switching}
-              onClick={() => void g.switchWorld(m.id)}
-            >
-              <i className="emblem">{m.from ? <GitBranch size={19} /> : <CloudSun size={19} />}</i>
-              <div>
-                <b>{m.title}</b>
-                <small>
-                  {stamp(m.time)} · {m.count} 个实体
-                </small>
-                {m.from && <small>来自 {m.from}</small>}
-              </div>
-              <Chevron />
-            </button>
+            <div className="world-row" key={m.id}>
+              <button
+                className="row"
+                data-tip="切换世界"
+                disabled={g.switching}
+                onClick={() => void g.switchWorld(m.id)}
+              >
+                <i className="emblem">{m.from ? <GitBranch size={19} /> : <CloudSun size={19} />}</i>
+                <div>
+                  <b>{m.title}</b>
+                  <small>
+                    {stamp(m.time)} · {m.count} 个实体
+                  </small>
+                  {m.from && <small>来自 {m.from}</small>}
+                </div>
+                <Chevron />
+              </button>
+              <button
+                type="button"
+                className="ghost world-delete"
+                aria-label={"删除世界 " + m.title}
+                data-tip="删除世界"
+                disabled={g.switching}
+                onClick={() => setRemoving({ id: m.id, title: m.title, current: false })}
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
           ))}
         </>
       )}
@@ -277,6 +371,7 @@ function WorldList({ g }: { g: Game }) {
           </button>
         </>
       )}
+      {removing && <DeleteWorld g={g} world={removing} close={() => setRemoving(undefined)} />}
     </>
   );
 }
@@ -329,12 +424,18 @@ function NewWorld({ g }: { g: Game }) {
   );
 }
 
+const pages = [
+  { label: "世界", Icon: Globe2 },
+  { label: "新建", Icon: Plus },
+  { label: "设置", Icon: Settings2 },
+] as const;
+
 export function Worlds({ g }: { g: Game }) {
-  const [page, setPage] = useState("世界");
+  const [page, setPage] = useState<(typeof pages)[number]["label"]>("世界");
   return (
     <>
       <div className="options world-tabs" role="group" aria-label="世界管理">
-        {["世界", "新建", "设置"].map((label) => (
+        {pages.map(({ label, Icon }) => (
           <button
             key={label}
             aria-pressed={page === label}
@@ -343,6 +444,7 @@ export function Worlds({ g }: { g: Game }) {
               e.currentTarget.closest(".shelf-body")?.scrollTo(0, 0);
             }}
           >
+            <Icon size={15} aria-hidden />
             {label}
           </button>
         ))}
@@ -352,41 +454,104 @@ export function Worlds({ g }: { g: Game }) {
       ) : page === "新建" ? (
         <NewWorld g={g} />
       ) : (
-        <>
-          {section("画面")}
-          <div className="split world-translation">
-            <b>性能监测</b>
-            <button
-              className="switch"
-              role="switch"
-              aria-label="性能监测"
-              aria-describedby="performance-hint"
-              aria-checked={g.performanceMonitor}
-              onClick={g.togglePerformance}
-            >
-              <i />
-            </button>
-          </div>
-          <p id="performance-hint">
-            在左上角显示帧率和造物负载。内存仅为浏览器估算的 JS 堆用量，部分浏览器不提供。
-          </p>
-          {section("对话与创作")}
-          <div className="split world-translation">
-            <b>显示中文翻译</b>
-            <button
-              className="switch"
-              role="switch"
-              aria-label="显示中文翻译"
-              aria-checked={g.cn}
-              onClick={g.toggleChinese}
-            >
-              <i />
-            </button>
-          </div>
-          {lite ? <AISettings g={g} panel /> : <VoicePrivacy g={g} />}
-          {section("本机数据")}
-          <StorageSettings g={g} />
-        </>
+        <div className="worlds-settings">
+          <EngineVersion />
+          <section className="setting-group" aria-labelledby="settings-display">
+            <div className="setting-group-head">
+              <i className="setting-group-icon">
+                <Monitor size={14} aria-hidden />
+              </i>
+              <h3 id="settings-display">画面</h3>
+            </div>
+            <div className="setting-card">
+              <div className="setting-row setting-row-stack">
+                <div className="setting-head">
+                  <b>画质</b>
+                  <div
+                    className="options setting-segment"
+                    role="group"
+                    aria-label="画质"
+                    aria-describedby="quality-hint"
+                  >
+                    {(
+                      [
+                        ["auto", "自动"],
+                        ["high", "高"],
+                        ["low", "低"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        aria-pressed={g.quality === value}
+                        onClick={() => g.setQuality(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p id="quality-hint">
+                  自动模式在持续卡顿时降低分辨率与阴影精度，帧率恢复后再尝试恢复；高画质保留完整分辨率与实时阴影，低画质适合较旧设备。
+                </p>
+              </div>
+              <div className="setting-row">
+                <div className="setting-main">
+                  <b>性能监测</b>
+                  <p id="performance-hint">
+                    在左上角显示帧率和造物负载。内存仅为浏览器估算的 JS 堆用量，部分浏览器不提供。
+                  </p>
+                </div>
+                <button
+                  className="switch"
+                  role="switch"
+                  aria-label="性能监测"
+                  aria-describedby="performance-hint"
+                  aria-checked={g.performanceMonitor}
+                  onClick={g.togglePerformance}
+                >
+                  <i />
+                </button>
+              </div>
+            </div>
+          </section>
+          <section className="setting-group" aria-labelledby="settings-chat">
+            <div className="setting-group-head">
+              <i className="setting-group-icon">
+                <MessageCircle size={14} aria-hidden />
+              </i>
+              <h3 id="settings-chat">对话与创作</h3>
+            </div>
+            <div className="setting-card">
+              <div className="setting-row">
+                <div className="setting-main">
+                  <b>显示中文翻译</b>
+                  <p>在咕叽的英文回复下显示中文译文。</p>
+                </div>
+                <button
+                  className="switch"
+                  role="switch"
+                  aria-label="显示中文翻译"
+                  aria-checked={g.cn}
+                  onClick={g.toggleChinese}
+                >
+                  <i />
+                </button>
+              </div>
+              {lite ? <AISettings g={g} panel /> : <VoicePrivacy g={g} />}
+            </div>
+          </section>
+          <section className="setting-group" aria-labelledby="settings-data">
+            <div className="setting-group-head">
+              <i className="setting-group-icon">
+                <HardDrive size={14} aria-hidden />
+              </i>
+              <h3 id="settings-data">本机数据</h3>
+            </div>
+            <div className="setting-card setting-card-action">
+              <StorageSettings g={g} />
+            </div>
+          </section>
+        </div>
       )}
     </>
   );

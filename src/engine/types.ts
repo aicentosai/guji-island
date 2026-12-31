@@ -16,6 +16,8 @@ export interface Species {
   en: string;
   role: Role;
   tags: string[];
+  // Tags are for discovery. Only explicit synonyms can trigger a command.
+  aliases?: string[];
   radius: number;
   height: number;
   defaults: Data;
@@ -27,6 +29,7 @@ export interface Point {
   z: number;
 }
 export interface Entity extends Point {
+  hunt?: import("./living/hunt").Hunt;
   mind?: import("./living/brain").Mind;
   movable?: boolean;
   fixedY?: number;
@@ -72,6 +75,7 @@ export type Law = {
 export type Source = "player" | "nature" | "law" | "guji" | "system";
 export type Operation = "move" | "height" | "lock" | "size" | "paint" | "visibility" | "other";
 export interface Trace {
+  status?: import("./outcomes").Status;
   operation?: Operation;
   no: number;
   time: number;
@@ -105,7 +109,10 @@ export interface World {
   laws: Law[];
   history: Trace[];
   operations?: Trace[];
+  orders?: import("./outcomes").Order[];
   archive: {
+    status?: import("./outcomes").Status;
+    turn?: number;
     take?: string;
     recording?: string;
     replyOnly?: { selected?: string; original?: string };
@@ -154,6 +161,7 @@ export type Change = {
     | "place"
     | "mobility"
     | "revise"
+    | "hunt"
     | "signal"
     | "create"
     | "change"
@@ -164,6 +172,7 @@ export type Change = {
     | "forget"
     | "move";
   id?: string;
+  target?: string;
   placement?: "fixed";
   control?: import("./living/programs").Control;
   kind?: string;
@@ -196,6 +205,7 @@ export type ReplyTo = {
   selected?: string;
 };
 export type Work = {
+  proposal?: { selected?: string; chatReply?: boolean };
   progress?: [number, number][];
   keepPaused?: string;
   replyOnly?: { selected?: string; original?: string };

@@ -1,10 +1,27 @@
 // Optional single-clause shortcuts. Never consume the first half of a creative request.
+import { canHunt, predator, smallFish } from "../engine/living/hunt";
 import { blueprint } from "../engine/living/blueprint";
+import { mobileDesign } from "../engine/living/body-plan";
+import { travelMode } from "../engine/living/groups";
 import { collection, designs } from "../collection";
 import { capacity, native } from "../engine/library";
 import { elevation } from "../engine/position";
-import { type Change, clock, type Library, num, one, skies, visual, type World } from "../engine/types";
-import { blank } from "./protocol";
+import {
+  attr,
+  distance,
+  visible,
+  type Change,
+  type Entity,
+  clock,
+  type Library,
+  type ReplyTo,
+  num,
+  one,
+  skies,
+  visual,
+  type World,
+} from "../engine/types";
+import { blank } from "../engine/proposal";
 const colors: Record<string, string> = {
   red: "#eb6251",
   scarlet: "#ef483e",
@@ -48,6 +65,14 @@ const norm = (s: string) =>
     .replace(/[,.!?。！？，]+$/g, "")
     .replace(/\s+/g, " ")
     .trim();
+// In a conversation these short answers may receive a text-only reply.
+// Keep normal time controls and the outcome checks for action requests.
+export function chatReply(text: string) {
+  const s = norm(text).replace(/,? please$/, "");
+  if (/^(continue|go on|tell me more|keep going)$/.test(s)) return true;
+  const color = s.replace(/^(actually|no),? /, "").replace(/ instead$/, "");
+  return Object.hasOwn(colors, color);
+}
 const forms = (s: string) => [
   s,
   s + "s",
@@ -55,9 +80,20 @@ const forms = (s: string) => [
   s + "es",
   s.replace(/fly$/, "flies"),
 ];
+// Free-form tags describe relationships, habitat and diet as well as species.
+// They are searchable but never authorize substituting one creation for another.
 const match = (t: string, k: string, lib: Library) => {
   const s = lib[k];
-  return [k, s.title, s.en, ...s.tags].some((x) => forms(norm(x)).includes(t));
+  const aliases = designs.get(k)?.tags ?? s.aliases ?? [];
+  const name = norm(s.en);
+  const exact = [k, s.title, name].some((x) => forms(norm(x)).includes(t));
+  if (exact) return 2;
+  // Older custom assets lack aliases. A tag can shorten "reef shark" to
+  // "shark" only when the name itself also ends with that word.
+  return aliases.some((x) => forms(norm(x)).includes(t)) ||
+    (!s.aliases && s.tags.some((x) => name.endsWith(" " + norm(x)) && forms(norm(x)).includes(t)))
+    ? 1
+    : 0;
 };
 function target(w: World, lib: Library, selected: string | undefined, raw: string) {
   const t = raw.replace(/^(the|my) /, "");
@@ -65,14 +101,87 @@ function target(w: World, lib: Library, selected: string | undefined, raw: strin
   if (t === "guji" || t === "you" || t === "yourself" || t === "咕叽") return one(w, "guji");
   if (t === "them") return;
   const exact = w.entities.filter((e) => norm(e.name) === t);
-  const hits = exact.length ? exact : w.entities.filter((e) => match(t, e.kind, lib));
+  const hits = exact.length ? exact : w.entities.filter((e) => match(t, visual(e), lib));
   if (hits.length === 1) return hits[0];
   if (/s$/.test(t)) return;
   return hits.find((e) => e.id === selected);
 }
+// An omitted subject requires an explicit selection. Match the whole order so
+// questions, negations and requests to merely chase never authorize a meal.
+function parseMeal(text: string) {
+  if (/[?？]/.test(text)) return;
+  const s = norm(text.trim())
+    .replace(/^(?:please |hey guji |guji, )+/, "")
+    .replace(/(?: right now| now| please| for me)+$/, "");
+  const named = s.match(
+    /^(?:(?:make|let|have|i want) )?(?:the |my |a |an )?(?:lagoon |silver reef )?(crocodile|alligator|shark),? (?:to )?/,
+  );
+  const rest = s.slice(named?.[0].length ?? 0);
+  const action = rest.match(
+    /^(?:go (?:and |to )?)?(?:chase and )?(eat|eating|swallow) (?:a |the |one )?(?:small |little )?(?:(sky blue|mint green|[a-z]+) )?(?:small |little |reef )?(?:fish|minnow)$/,
+  );
+  if (!action || (!named && action[1] === "eating")) return;
+  const shade = action[2] === "reef" ? undefined : action[2];
+  if (shade && (!Object.hasOwn(colors, shade) || !colors[shade])) return;
+  return { kind: named?.[1] === "alligator" ? "crocodile" : named?.[1], shade };
+}
+
+export function mealCommand(w: World, text: string, selected?: string, reply?: ReplyTo) {
+  if (/^(?:yes(?:,? please)?|ok|okay|sure|go ahead)[.!]*$/i.test(text.trim())) {
+    const last = w.archive.at(-1);
+    const prior = reply?.original ?? (last?.replyOnly && (last.replyOnly.original || last.request));
+    // Old replies can describe an already eaten fish. Neither prose nor an
+    // unbound "yes" identifies a live target, even when only one fish remains.
+    if (prior && parseMeal(prior))
+      return blank(
+        "No hunt started. Select the hunter and tell me which fish to eat.",
+        "还没有开始捕食。请点选鳄鱼或鲨鱼，再说要吃哪条鱼。",
+      );
+    return;
+  }
+  const order = parseMeal(text);
+  if (!order) return;
+  const { kind, shade } = order;
+  const matching = w.entities.filter((e) => (kind ? predator(e) === kind : !!predator(e)));
+  if (!matching.length) return;
+  const hunters = matching.filter(visible);
+  const h = kind && hunters.length === 1 ? hunters[0] : hunters.find((e) => e.id === selected);
+  if (!h) return blank("Select the crocodile or shark first.", "请先点选要捕食的鳄鱼或鲨鱼，再下指令。");
+  const fish = w.entities.filter(
+    (e) =>
+      smallFish(e) &&
+      visible(e) &&
+      (!shade || String(attr(e, "tint") || attr(e, "color")).toLowerCase() === colors[shade]),
+  );
+  const picked = fish.find((e) => e.id === selected);
+  const available = (e: Entity) =>
+    canHunt(h, e) && !w.entities.some((q) => q !== h && q.hunt?.target === e.id);
+  const nearest = fish.filter(available).sort((a, b) => distance(h, a) - distance(h, b))[0];
+  // Repeating an order should not reserve another fish while the first is moving.
+  const f = picked ?? fish.find((e) => e.id === h.hunt?.target) ?? nearest;
+  if (!fish.length)
+    return blank(
+      "I can't see any " + (shade ? shade + " " : "") + "fish to catch.",
+      "找不到符合要求的可见小鱼，没有开始捕食。",
+    );
+  if (!f || !available(f))
+    return blank("I can't start that hunt.", "暂时不能捕食，请检查位置锁、目标和可食状态。");
+  const meal = blank(h.name + " will try to catch " + f.name + ".", h.name + " 准备捕食 " + f.name, [
+    { op: "hunt", id: h.id, target: f.id },
+  ]);
+  const phrase = "eat the " + (shade ? shade + " " : "") + "fish";
+  meal.coach = {
+    natural: "Let the " + predator(h) + " " + phrase + ".",
+    chunks: [{ text: phrase, meaning: "吃掉这条鱼" }],
+  };
+  return meal;
+}
+
 export type Fast =
   ReturnType<typeof blank> | "pause" | "play" | "faster" | "slower" | "undo" | "tomorrow" | undefined;
 export function quick(w: World, lib: Library, text: string, selected?: string): Fast {
+  const meal = mealCommand(w, text, selected);
+  if (meal) return meal;
   const calls = w.laws
     .filter((l) => l.on)
     .flatMap(
@@ -194,31 +303,40 @@ export function quick(w: World, lib: Library, text: string, selected?: string): 
       { op: "env", data: { hour } },
     ]);
   }
+  const group = s.match(
+    /^(?:(?:create|add|give me|make|i want|put) )?(?:a )?(?:(?:small|little) )?(school|shoal|flock|group) of (.+)$/,
+  );
   const add = s.match(
     /^(?:create|add|plant|grow|give me|make|build|i want|put) (?:(a|an|one|two|three|four|five|six|seven|eight|nine|ten|[1-9]) )?(?:(more) )?(.+)$/,
   );
-  if (add && (add[1] || add[2])) {
-    const [, quantity, more, description] = add;
+  if (group || (add && (add[1] || add[2]))) {
+    const quantity = group ? undefined : add![1],
+      more = !group && add![2],
+      description = group?.[2] ?? add![3];
     if (more && (quantity === "a" || quantity === "an")) return;
     const shade = Object.keys(colors).find((c) => colors[c] && description.startsWith(c + " "));
     const noun = shade ? description.slice(shade.length + 1) : description;
     // Reuse a single matching design in this world, including a revised appearance.
-    // A tag shared by multiple designs is insufficient to choose between them.
-    const present = more
-      ? w.entities.filter((e) => e.kind !== "guji" && match(noun, visual(e), lib))
-      : [];
+    // A synonym shared by multiple designs is insufficient to choose between them.
+    const ranked = Object.keys(lib)
+      .filter((k) => k !== "guji")
+      .map((k) => ({ k, rank: match(noun, k, lib) }));
+    const best = Math.max(1, ...ranked.map((item) => item.rank));
+    const matches = new Set(ranked.filter((item) => item.rank === best).map((item) => item.k));
+    const present = more ? w.entities.filter((e) => matches.has(visual(e))) : [];
     // Only literal object types are short-circuited. Descriptions, composite commands and novel entities go to the configured provider.
     const kinds = present.length
       ? [...new Set(present.map(visual))]
-      : Object.keys(lib).filter((k) => {
-          const a = lib[k];
-          return (
-            k !== "guji" &&
-            [a.kind, a.title, a.en, ...(native[k] ? a.tags : [])].some((n) =>
-              forms(norm(n)).includes(noun),
-            )
-          );
-        });
+      : [...matches].filter((k) => !lib[k].family);
+    const plan = /^(?:(?:little|small) )?(?:fish|fishes|minnows?)$/.test(noun)
+      ? "fins"
+      : /^(?:(?:little|small) )?birds?$/.test(noun)
+        ? "wings"
+        : undefined;
+    const suggested = plan && (group || !kinds.length) ? mobileDesign(plan) : undefined;
+    if (suggested && lib[suggested.kind] && lib[suggested.kind].source !== suggested.source) return;
+    if (group && suggested) kinds.length = 0;
+    if (!kinds.length && suggested) kinds.push(suggested.kind);
     if (!kinds.length) {
       for (const item of collection) {
         if ([item.en, ...item.tags].some((n) => forms(norm(n)).includes(noun))) kinds.push(item.kind);
@@ -226,8 +344,17 @@ export function quick(w: World, lib: Library, text: string, selected?: string): 
     }
     if (kinds.length === 1) {
       const kind = kinds[0],
-        spec = lib[kind] ?? designs.get(kind)!;
+        spec = lib[kind] ?? suggested ?? designs.get(kind)!;
+      const travel = travelMode(spec.defaults);
+      if (group && (!travel || (group[1] !== "group" && (group[1] === "flock") !== (travel === "fly"))))
+        return;
       let data: Change["data"] = shade ? { color: colors[shade] } : undefined;
+      if (travel && present.length) {
+        const peers = new Set(present.map((e) => e.data.groupId).filter(Boolean));
+        const chosen = present.find((e) => e.id === selected)?.data.groupId;
+        const join = chosen ?? (peers.size === 1 ? peers.values().next().value : undefined);
+        if (join) data = { ...data, groupId: join };
+      }
       // Older water models can have only explicit sea coordinates, without habitat metadata.
       if (
         present.length &&
@@ -238,20 +365,22 @@ export function quick(w: World, lib: Library, text: string, selected?: string): 
       ) {
         data = { ...data, habitat: "water" };
       }
-      let count = 3;
+      let count = group ? 8 : 3;
       if (!quantity) {
         const slots = capacity(w);
         count = Math.min(count, slots.maxTotal - slots.total);
         if (!native[kind]) count = Math.min(count, slots.maxCustom - slots.custom);
-        if (count <= 0) return;
+        if (count < (group ? 2 : 1)) return;
       } else count = counts[quantity] || +quantity;
-      return blank(
+      const work = blank(
         count === 1
           ? "Meet our new " + spec.en.toLowerCase() + "!"
           : "There are " + count + " new arrivals!",
-        "新增 " + count + " 个" + spec.title,
+        "新增 " + count + (travel === "swim" ? " 条" : travel === "fly" ? " 只" : " 个") + spec.title,
         [{ op: "create", kind, count, data }],
       );
+      if (suggested && !lib[kind]) work.species.push(suggested);
+      return work;
     }
   }
   const edit = s.match(
@@ -261,7 +390,11 @@ export function quick(w: World, lib: Library, text: string, selected?: string): 
     const q = target(w, lib, selected, edit[1]);
     if (q) {
       const a = edit[2];
-      if ((a === "faster" || a === "slower") && !["companion", "walker", "wing"].includes(q.role))
+      if (
+        (a === "faster" || a === "slower") &&
+        !travelMode(q.data) &&
+        !["companion", "walker", "wing"].includes(q.role)
+      )
         return;
       const d: Change["data"] =
         Object.hasOwn(colors, a) && colors[a]

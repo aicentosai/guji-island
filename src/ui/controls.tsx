@@ -3,6 +3,7 @@ import { SoundButton } from "./Sound";
 import { lite } from "../edition";
 import {
   type LucideIcon,
+  Camera,
   Check,
   Move,
   MoveVertical,
@@ -17,7 +18,6 @@ import {
   Footprints,
   HelpCircle,
   History,
-  MessageCircle,
   Minus,
   Moon,
   Pause,
@@ -48,7 +48,7 @@ export const labels: Record<Tab, string> = {
   worlds: "我的世界",
   sky: "时间与天气",
   help: "游玩指南",
-  english: lite ? "英语指令" : "英语助手",
+  english: "英语助手",
   trace: "事件的来龙去脉",
 };
 export function Btn({
@@ -118,10 +118,11 @@ export function Scene({ g, editing }: { g: Game; editing: boolean }) {
       stage = new Stage(canvas.current!, {
         world: () => g.w,
         onLightning,
-        waitingForSound: () => g.arriving,
+        waitingForEntry: () => g.arriving,
         onFirstScene: lite
           ? (complete) => {
               g.initialScene = complete ? "ready" : "missing";
+              if (complete) g.arriving = false;
               g.notify();
             }
           : undefined,
@@ -130,6 +131,8 @@ export function Scene({ g, editing }: { g: Game; editing: boolean }) {
           g.toast("画面持续卡顿。你可以继续创造，或在「万物」里移除不需要的造物。");
           return true;
         },
+        quality: () => g.quality,
+        onQuality: g.qualityAdapted,
         catalog: () => g.library,
         selected: () => g.selected,
         highlight: () => g.highlighted?.id,
@@ -328,12 +331,6 @@ export function Top({ g }: { g: Game }) {
       <div className="actions shell">
         <SoundButton />
         <Btn
-          icon={MessageCircle}
-          label="对话记录"
-          pressed={g.tab === "log"}
-          fire={() => g.panel(g.tab === "log" ? undefined : "log")}
-        />
-        <Btn
           icon={HelpCircle}
           label="游玩指南"
           fire={() => g.panel(g.tab === "help" ? undefined : "help")}
@@ -398,7 +395,15 @@ export function Tools({
   );
 }
 
-export function ViewTools({ g }: { g: Game }) {
+export function ViewTools({ g, onCapture }: { g: Game; onCapture: () => void }) {
+  const captureButton = (
+    <Btn
+      icon={Camera}
+      label="拍照与短片"
+      fire={onCapture}
+      off={g.recording || g.switching || g.arriving}
+    />
+  );
   return (
     <>
       <Btn
@@ -411,7 +416,7 @@ export function ViewTools({ g }: { g: Game }) {
           g.notify();
         }}
       />
-      {!g.hidden && (
+      {!g.hidden ? (
         <div className="views shell" role="group" aria-label="编辑与视角">
           <Btn icon={Undo2} label="撤销" fire={g.undo} off={!g.history.length} />
           <Btn icon={Redo2} label="重做" fire={g.redo} off={!g.future.length} />
@@ -419,6 +424,12 @@ export function ViewTools({ g }: { g: Game }) {
           <Btn icon={Minus} label="缩小" fire={() => g.stage?.zoom(0.77)} />
           <Btn icon={Plus} label="放大" fire={() => g.stage?.zoom(1.3)} />
           <Btn icon={Focus} label="回到全景" fire={() => g.stage?.home()} />
+          <span className="divider" />
+          {captureButton}
+        </div>
+      ) : (
+        <div className="views shell" role="group" aria-label="拍照与短片">
+          {captureButton}
         </div>
       )}
     </>

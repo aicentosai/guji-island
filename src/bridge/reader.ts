@@ -3,7 +3,6 @@ import {
   islandVoice,
   warmPrompts,
   hasClip,
-  mayPrepare,
   requestVoice,
   subscribeVoice,
 } from "../audio/voice";
@@ -23,6 +22,17 @@ let status = {
 let controller: AbortController | undefined;
 let audio: AudioContext | undefined;
 let readerGain: GainNode | undefined;
+let readingPaused = false;
+let pauseSpeech: ((paused: boolean) => void) | undefined;
+
+// Only hold the current reading. A new listen request while paused is intentional.
+export function pauseReading(paused: boolean) {
+  if (!controller || paused === readingPaused) return;
+  readingPaused = paused;
+  if (pauseSpeech) pauseSpeech(paused);
+  else if (audio) void (paused ? audio.suspend() : audio.resume()).catch(() => {});
+}
+
 subscribeSound(() => {
   if (!volume("voice")) {
     stopDraft();
@@ -63,6 +73,9 @@ export function silence() {
   controller = undefined;
   if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending)
     window.speechSynthesis.cancel();
+  if (pauseSpeech && window.speechSynthesis.paused) window.speechSynthesis.resume();
+  pauseSpeech = undefined;
+  readingPaused = false;
   publish({ phase: "idle", text: "", slow: false, focus: "" });
 }
 export function restoreTone(v?: Tone) {
@@ -96,7 +109,7 @@ function lines(input: string) {
   }
   return chunks;
 }
-// Only fixed clips and explicitly opted-in dynamic captions may be prepared.
+// Only bundled clips may be prepared before a click.
 subscribeVoice(() => {
   stopDraft();
   silence();
@@ -125,7 +138,7 @@ function remember(id: string, buffer: AudioBuffer) {
 export function prepareCaption(text: string) {
   if (!lite || !volume("voice") || !window.AudioContext) return;
   const line = lines(text)[0];
-  if (!line || !mayPrepare(line)) return;
+  if (!line || !hasClip(line)) return;
   const id = cacheKey(line, false);
   if (history.has(id)) return;
   if (draft?.id === id) return draft.promise;
@@ -148,7 +161,7 @@ export function prepareCaption(text: string) {
 }
 export function cueCaption(text: string) {
   if (!lite) return;
-  // Defer one task so an immediately superseded render can cancel before billing.
+  // Skip work for immediately superseded captions.
   const timer = window.setTimeout(() => {
     if (document.hidden || (status.text === text && !status.slow)) return;
     void prepareCaption(text)?.catch(() => {});
@@ -304,11 +317,13 @@ async function browserRead(
   problem: (s: string) => void,
   focus: string,
   remaining = text,
+  paused = false,
 ) {
   if (!window.speechSynthesis || !window.SpeechSynthesisUtterance)
     return problem("此浏览器不支持朗读，可以直接阅读英语文字。");
   const synth = window.speechSynthesis;
   const job = (controller = new AbortController());
+  readingPaused = paused;
   try {
     let voices = englishVoices(synth);
     if (!voices.some((v) => v.localService)) {
@@ -342,12 +357,26 @@ async function browserRead(
       silence();
       if (error) problem("朗读失败，请检查英语音色或浏览器语音设置。");
     };
-    const timeout = window.setTimeout(() => finish(true), Math.max(15000, text.length * 200));
+    let timeout: number | undefined;
+    let started = false;
+    pauseSpeech = (hold) => {
+      window.clearTimeout(timeout);
+      if (hold) {
+        if (started) synth.pause();
+        return;
+      }
+      timeout = window.setTimeout(() => finish(true), Math.max(15000, text.length * 200));
+      if (started) synth.resume();
+      else {
+        started = true;
+        synth.speak(utterance);
+      }
+    };
     job.signal.addEventListener("abort", () => clearTimeout(timeout), { once: true });
     utterance.onend = () => finish();
     utterance.onerror = () => finish(true);
     publish({ phase: "playing", text, slow, focus });
-    synth.speak(utterance);
+    pauseSpeech(readingPaused);
   } catch {
     silence();
     problem("此设备暂时无法朗读英语。");
@@ -410,6 +439,7 @@ export async function readAloud(text: string, slow: boolean, problem: (s: string
         if (signal.aborted) return;
         if (finished) completed++;
       }
+      const paused = readingPaused;
       silence();
       const message = error instanceof Error ? error.message : "";
       if (message !== "device")
@@ -418,7 +448,7 @@ export async function readAloud(text: string, slow: boolean, problem: (s: string
             ? "云端额度不足或请求过快，改用浏览器朗读。"
             : "云端或音频暂不可用，改用浏览器朗读。",
         );
-      return browserRead(text, slow, problem, focus, chunks.slice(completed).join(" "));
+      return browserRead(text, slow, problem, focus, chunks.slice(completed).join(" "), paused);
     }
     if (!signal.aborted) problem("本机朗读暂不可用，请检查咕叽岛服务后再试。");
   } finally {
@@ -428,7 +458,7 @@ export async function readAloud(text: string, slow: boolean, problem: (s: string
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     stopDraft();
-    silence();
+    if (!readingPaused) silence();
   }
 });
 window.addEventListener("pagehide", silence);

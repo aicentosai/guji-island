@@ -3,10 +3,11 @@ import { wav } from "../bridge/pcm";
 import { remember, type Line } from "../cinema/memory";
 import { savedPhrases, type Saved } from "../bridge/english";
 import { siteSpace, type Scan } from "./maintenance";
-import { readSetting, writeSetting } from "./settings";
+import { readSetting, writeSetting, type Quality } from "./settings";
+import { isQuality, type QualityLevel } from "../art/quality";
 import { restoreTone, silence } from "../bridge/reader";
 import type { Stage } from "../art/stage";
-import { blank } from "../bridge/protocol";
+import { blank } from "./proposal";
 import { restoreCopy } from "./backup";
 import { edit } from "./changes";
 import { splitRecords } from "./records";
@@ -71,13 +72,6 @@ export class Game {
   tab?: Tab;
   event?: number;
   operationsOnly = false;
-  compare = false;
-  review = () => {
-    this.panel("log");
-    this.compare = true;
-    this.notify();
-  };
-
   keepVoice = false;
   voiceRevision = 0;
   retainVoice = (on: boolean) => {
@@ -92,6 +86,19 @@ export class Game {
       this.toast("性能监测设置只在本次有效。"),
     );
     this.notify();
+  };
+  quality: Quality = "auto";
+  setQuality = (quality: Quality) => {
+    if (this.quality === quality) return;
+    this.quality = quality;
+    this.stage?.setQuality(quality);
+    void writeSetting("quality", quality).catch(() => this.toast("画质设置只在本次有效。"));
+    this.notify();
+  };
+  qualityAdapted = (level: QualityLevel) => {
+    if (level !== "low" || this.hidden || this.note || this.error || this.switching || this.repair.notice)
+      return;
+    this.toast("帧率偏低，已自动降低画质。");
   };
   toggleChinese = () => {
     this.cn = !this.cn;
@@ -244,14 +251,17 @@ export class Game {
   private lastPersist = 0;
 
   private async loadPreferences() {
-    const [cn, keepVoice, tone, phrases, performanceMonitor] = await Promise.all([
+    const [cn, keepVoice, tone, phrases, performanceMonitor, quality] = await Promise.all([
       readSetting("chinese"),
       readSetting("keepVoice"),
       readSetting("tone"),
       readSetting("phrases"),
       readSetting("performanceMonitor"),
+      readSetting("quality"),
     ]);
     this.performanceMonitor = performanceMonitor === true;
+    this.quality = isQuality(quality) ? quality : "auto";
+    this.stage?.setQuality(this.quality);
     this.cn = cn === true;
     this.keepVoice = keepVoice === true;
     restoreTone(tone);
@@ -474,6 +484,61 @@ export class Game {
     this.persist();
     this.notify();
   }
+  async deleteWorld(id: string) {
+    if (this.switching || this.status !== "ready") return false;
+    if (this.maintenanceBlocked) {
+      this.toast("请先结束创作、回放或修复，再删除世界。");
+      return false;
+    }
+    const current = id === this.book.id;
+    const target = this.metas.find((m) => m.id === id);
+    if (!current && !target) {
+      this.toast("找不到这个本地存档。");
+      return false;
+    }
+    const title = current ? this.w.name : target!.title;
+    this.switching = true;
+    try {
+      let replacement = "world";
+      if (current) {
+        const candidates = this.metas
+          .filter((m) => m.id !== id)
+          .sort((a, b) => b.saved - a.saved);
+        let next: Book | undefined;
+        for (const m of candidates) {
+          next = await store.getWorld(m.id);
+          if (next) break;
+        }
+        this.switching = false;
+        if (next) await this.openBook(next, false);
+        else {
+          replacement = "new";
+          await this.openBook(
+            { id: store.uuid(), world: start(initialIsland, "island", seed()) },
+            true,
+          );
+        }
+        this.switching = true;
+      }
+      const live = [this.book, ...this.history, ...this.future, ...this.snapshots];
+      await store.removeWorld(id, live);
+      this.metas = this.metas.filter((m) => m.id !== id);
+      this.toast(
+        current
+          ? replacement === "new"
+            ? "已删除当前世界，并新建了一座小岛。"
+            : "已删除当前世界，并打开了另一个世界。"
+          : "已删除世界「" + title + "」。",
+      );
+      return true;
+    } catch {
+      this.toast("删除失败，请稍后重试。");
+      return false;
+    } finally {
+      this.switching = false;
+      this.notify();
+    }
+  }
   private cleanupTimer?: number;
   private mediaChanges = 0;
   private spaceWarning = false;
@@ -680,7 +745,11 @@ export class Game {
           this.repair.running
         )
           break;
-        advance(w, this.library, reports, this.repair.lawFailure);
+        const outcome = advance(w, this.library, reports, this.repair.lawFailure);
+        if (outcome && !this.stepTo) {
+          if (this.selected && !one(w, this.selected)) this.select();
+          this.say(outcome.en, outcome.title, outcome.no);
+        }
         if (w.minute % 1440 === 0) this.pin("新的一天 · 第 " + dayNo(w.minute) + " 天");
         if (this.stepTo && w.minute >= this.stepTo) {
           this.pause();
@@ -743,7 +812,6 @@ export class Game {
       return;
     }
     if (t === "events") this.operationsOnly = operationsOnly;
-    if (t === "log") this.compare = false;
     this.tab = t;
     this.moving = false;
     this.notify();
@@ -863,7 +931,8 @@ export class Game {
       this.selected = focus;
       if (this.tab === "detail") this.tab = undefined;
       const pos = one(snapshot, focus)!;
-      if (Math.hypot(pos.x, pos.z) > 5.6) this.stage?.focus(focus, false);
+      if (pos.data.groupId && pos.data.locomotion) this.stage?.focus(focus);
+      else if (Math.hypot(pos.x, pos.z) > 5.6) this.stage?.focus(focus, false);
     }
     for (const id of affected.slice(0, 4)) this.stage?.flash(id);
     this.error = "";
@@ -871,8 +940,16 @@ export class Game {
       this.rehearsal = "";
       if (this.tab === "english") this.tab = undefined;
     }
-    if (work.origin !== "control") this.say(work.en, work.cn);
-    else this.notify();
+    if (work.origin !== "control") {
+      const line = snapshot.archive.at(-1)!;
+      this.say(line.answer, line.cn);
+    } else {
+      const stopped = snapshot.history.findLast((t) => t.no > prior.serial && t.status === "failed");
+      if (stopped) this.say(stopped.en, stopped.title, stopped.no);
+      else this.notify();
+    }
+    if (!this.speed && work.ops.some((o) => o.op === "hunt"))
+      this.toast("已选好目标，点击播放开始追鱼。");
     if (!this.speed && work.ops.some((o) => o.op === "signal"))
       this.toast("口令已收到，点击播放让法则运行。");
     if (!this.speed && work.laws.length) this.toast("已写入世界法典。点击播放让法则运行。");

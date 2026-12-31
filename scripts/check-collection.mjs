@@ -1,8 +1,10 @@
 // Exercise the actual creation, revision, QuickJS and simulation paths without a model or user save.
+import { checkBodies } from "./check-bodies.mjs";
 import { checkAutomatic } from "./check-automatic.mjs";
 import { checkPool } from "./check-model-pool.mjs";
 import { checkSleep } from "./check-model-sleep.mjs";
 import { checkBatches } from "./check-batches.mjs";
+import { checkGarden } from "./check-garden.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "vite";
@@ -24,7 +26,26 @@ try {
   const { openScene } = await use("bridge/art-vm");
   const { start, native, capacity, make } = await use("engine/library");
   const { FrameRate } = await use("art/frame-rate");
+  const { AdaptiveQuality, QUALITY_PRESETS, isQuality, pixelRatioFor } = await use("art/quality");
   checkBatches((await use("art/batches")).IslandBatches);
+  checkGarden(await use("art/garden"));
+  assert.equal(isQuality("auto") && isQuality("low") && !isQuality("ultra"), true);
+  assert.equal(pixelRatioFor("high", 3), QUALITY_PRESETS.high.pixelRatio);
+  assert.equal(pixelRatioFor("low", 3), 1);
+  assert.equal(pixelRatioFor("low", 0.75), 0.75);
+  const adaptive = new AdaptiveQuality();
+  assert.equal(adaptive.sample(20), undefined);
+  assert.equal(adaptive.sample(20), "low");
+  assert.equal(adaptive.sample(40), undefined);
+  for (let i = 0; i < 4; i++) assert.equal(adaptive.sample(60), i === 3 ? "high" : undefined);
+  assert.equal(adaptive.sample(20), undefined);
+  assert.equal(adaptive.sample(20), "low");
+  for (let i = 0; i < 8; i++) assert.equal(adaptive.sample(60), undefined);
+  adaptive.reset("high");
+  assert.equal(adaptive.sample(20), undefined);
+  adaptive.clear();
+  assert.equal(adaptive.sample(20), undefined);
+  assert.equal(adaptive.sample(20), "low");
   const monitor = new FrameRate();
   let warnings = 0;
   let time = 0;
@@ -51,6 +72,7 @@ try {
   await checkSleep(use, mod);
   await checkPool(use, mod);
   await checkAutomatic(use, mod);
+  await checkBodies(use, mod);
   // Synthetic factories exercise the same guest wrapper as model-generated assets.
   function renderFactory(source) {
     const scene = openScene(mod, program({ source, defaults: {} }, { data: {} }));
