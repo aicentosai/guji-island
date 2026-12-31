@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trash2, ChevronRight, ShieldCheck, SlidersHorizontal, Sparkles } from "lucide-react";
 import {
   configure,
@@ -15,6 +15,7 @@ import {
   pairCodex,
 } from "../bridge/browserAI";
 import { providers, custom } from "../bridge/aiProviders";
+import { SettingsButton } from "./primitives/configuration";
 import { Sheet } from "./Sheet";
 import { StorageSettings } from "./StorageSettings";
 import type { Game } from "../engine/game";
@@ -47,17 +48,28 @@ export function AISettings({
   const [fetching, setFetching] = useState(false);
   const [listStatus, setListStatus] = useState("");
   const modelInput = useRef<HTMLInputElement>(null);
+  const pending = useRef<AbortController | null>(null);
+  const [picked, setPicked] = useState("");
+  useEffect(() => () => pending.current?.abort(), []);
   const clearModels = () => {
-    if (models.length || listStatus) {
-      setModels([]);
-      setListStatus("");
-    }
-  };
-  const saved = profiles.filter((p) => p.remembered && p.endpoint === provider?.endpoint);
-  const choose = (item?: typeof custom) => {
-    setReuse("");
+    pending.current?.abort();
+    setFetching(false);
     setModels([]);
     setListStatus("");
+    // Clear IDs picked from this account, preserving independent manual input.
+    if (picked && modelInput.current?.value === picked) modelInput.current.value = "";
+    setPicked("");
+  };
+  const saved = profiles.filter((p) => p.remembered && p.endpoint === provider?.endpoint);
+  useEffect(() => {
+    if (reuse && !saved.some((p) => p.uid === reuse)) {
+      setReuse("");
+      clearModels();
+    }
+  }, [profiles, reuse]);
+  const choose = (item?: typeof custom) => {
+    setReuse("");
+    clearModels();
     select(item);
     warn("");
   };
@@ -68,17 +80,21 @@ export function AISettings({
     const key = String(data.get("key") ?? "");
     if (!endpoint.trim()) return setListStatus("请先填写接口地址。");
     if (provider.endpoint && !reuse && !key.trim()) return setListStatus("请先填写 API Key。");
+    const request = new AbortController();
+    pending.current = request;
     setFetching(true);
     setListStatus("正在获取模型列表…");
     try {
-      const list = await listModels(endpoint, key, reuse);
+      const list = await listModels(endpoint, key, reuse, request.signal);
+      if (request.signal.aborted) return;
       setModels(list);
       setListStatus("已获取 " + list.length + " 个模型，请在下方选择。");
     } catch (err) {
+      if (request.signal.aborted) return;
       setModels([]);
       setListStatus(err instanceof Error ? err.message : "获取模型列表失败，请手动填写模型 ID。");
     } finally {
-      setFetching(false);
+      if (!request.signal.aborted) setFetching(false);
     }
   };
   const close = () => {
@@ -351,7 +367,11 @@ export function AISettings({
                       autoCapitalize="none"
                       spellCheck={false}
                       placeholder="https://api.example.com/v1"
-                      onChange={clearModels}
+                      onChange={(e) => {
+                        const key = e.currentTarget.form?.elements.namedItem("key");
+                        if (key instanceof HTMLInputElement) key.value = "";
+                        clearModels();
+                      }}
                     />
                     <small>
                       填写以 /v1、/chat/completions 或 /models 结尾的 HTTPS
@@ -400,6 +420,11 @@ export function AISettings({
                     required
                     name="model"
                     ref={modelInput}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setPicked(models.includes(id) ? id : "");
+                      setListStatus("");
+                    }}
                     list="model-options"
                     maxLength={160}
                     defaultValue={provider.model}
@@ -424,8 +449,8 @@ export function AISettings({
                   </datalist>
                 </label>
                 <div className="ai-model-fetch">
-                  <button
-                    type="button"
+                  <SettingsButton
+                    variant="pale"
                     disabled={busy || saving || fetching}
                     onClick={(e) => {
                       const form = e.currentTarget.form;
@@ -433,8 +458,8 @@ export function AISettings({
                     }}
                   >
                     {fetching ? "获取中…" : models.length ? "重新获取模型列表" : "获取模型列表"}
-                  </button>
-                  <small>点击后浏览器会把密钥发送到所填接口，只用于列出可用模型。</small>
+                  </SettingsButton>
+                  <small>点击后会向此接口查询模型列表。如已填写或选用密钥，将一并发送。</small>
                 </div>
                 {listStatus && (
                   <p className="ai-model-status" role="status">
@@ -446,10 +471,11 @@ export function AISettings({
                     选择模型（共 {models.length} 个）
                     <select
                       className="ai-key-choice"
-                      value=""
+                      value={models.includes(picked) ? picked : ""}
                       onChange={(e) => {
                         if (modelInput.current) modelInput.current.value = e.target.value;
-                        setListStatus("已选择 " + e.target.value + "，确认无误后点「启用 AI」。");
+                        setPicked(e.target.value);
+                        setListStatus("已填入模型 ID，请确认后再启用 AI。");
                       }}
                     >
                       <option value="" disabled>

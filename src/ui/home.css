@@ -728,21 +728,7 @@ html[data-layout="portrait"] .home-intro > small {
 }
 .ai-model-fetch button {
   flex: none;
-  min-height: 40px;
-  padding: 8px 14px;
-  border-radius: 12px;
-  background: #e5f7ef;
-  border: 1px solid #a6e1cb;
-  color: #096658;
   font-size: 14px;
-  font-weight: 650;
-}
-.ai-model-fetch button:hover:not(:disabled) {
-  background: #dcf6ea;
-  border-color: var(--teal);
-}
-.ai-model-fetch button:disabled {
-  opacity: 0.55;
 }
 .ai-model-fetch small {
   color: #577570;
